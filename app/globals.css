@@ -1,26 +1,92 @@
 @import "tailwindcss";
 
+/* Graphite ramp; ink-blue accent (the pen of a note taker). Speaker hues are data, not decoration. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+  --bg: #fafafa;
+  --card: #ffffff;
+  --raised: #f4f4f5;
+  --fg: #171717;
+  --fg2: #525252;
+  --fg3: #737373;
+  --line: rgb(23 23 23 / 0.08);
+  --line-strong: rgb(23 23 23 / 0.16);
+  --accent: #2a55c4;
+  --accent-soft: rgb(42 85 196 / 0.08);
+  --positive: #16a34a;
+  --negative: #dc2626;
+  --warning: #c27a0a;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --sp-1: #0b6fa8;
+  --sp-2: #b4324f;
+  --sp-3: #1d7a55;
+  --sp-4: #6a4fc2;
+  --sp-5: #a35f0a;
+  --sp-6: #0f7680;
+  --sp-7: #9c3d8f;
+  --sp-8: #5b6b1e;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --bg: #141415;
+    --card: #19191b;
+    --raised: #232325;
+    --fg: #ededed;
+    --fg2: #a1a1a6;
+    --fg3: #85858b;
+    --line: rgb(237 237 237 / 0.08);
+    --line-strong: rgb(237 237 237 / 0.16);
+    --accent: #8aa9f0;
+    --accent-soft: rgb(138 169 240 / 0.1);
+    --positive: #4cc38a;
+    --negative: #e5484d;
+    --warning: #e0a43a;
+
+    --sp-1: #5fb3e4;
+    --sp-2: #ee7d96;
+    --sp-3: #5ac495;
+    --sp-4: #a896ee;
+    --sp-5: #e0a43a;
+    --sp-6: #4fc0c9;
+    --sp-7: #e08ad4;
+    --sp-8: #b5c45a;
   }
 }
 
+@theme inline {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-raised: var(--raised);
+  --color-fg: var(--fg);
+  --color-fg2: var(--fg2);
+  --color-fg3: var(--fg3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-warning: var(--warning);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+audio {
+  color-scheme: light dark;
 }

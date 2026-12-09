@@ -37,5 +37,13 @@
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5"
+  },
+  "overrides": {
+    "@vercel/cli-auth": {
+      "zod": "$zod"
+    },
+    "@vercel/cli-config": {
+      "zod": "$zod"
+    }
   }
 }

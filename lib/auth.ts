@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { verify } from "@node-rs/argon2";
-import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
+import { hash, verify } from "@node-rs/argon2";
+import { and, count, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb, t } from "@/lib/db";
@@ -10,6 +10,11 @@ const SESSION_COOKIE = "mai_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILED_LOGINS = 5;
+const MAX_PASSWORD_LENGTH = 256;
+
+// Verifying against a dummy hash keeps response time the same whether or not the username exists.
+let dummyHash: Promise<string> | null = null;
+const getDummyHash = () => (dummyHash ??= hash(randomBytes(16).toString("hex")));
 
 export const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 export const newToken = () => randomBytes(32).toString("base64url");
@@ -58,6 +63,12 @@ async function clientIp() {
 export async function login(username: string, password: string): Promise<"ok" | "invalid" | "rate_limited"> {
   const db = getDb();
   const ip = await clientIp();
+  if (username.length > 100 || password.length > MAX_PASSWORD_LENGTH) return "invalid";
+
+  await db.batch([
+    db.delete(t.loginAttempts).where(lt(t.loginAttempts.createdAt, new Date(Date.now() - LOGIN_WINDOW_MS))),
+    db.delete(t.sessions).where(lt(t.sessions.expiresAt, sql`now()`)),
+  ]);
 
   // Record the attempt before counting, so parallel requests cannot all pass the limit check.
   const [attempt] = await db
@@ -77,7 +88,9 @@ export async function login(username: string, password: string): Promise<"ok" | 
   if (failed > MAX_FAILED_LOGINS) return "rate_limited";
 
   const [user] = await db.select().from(t.appUser).where(eq(t.appUser.username, username)).limit(1);
-  const ok = user ? await verify(user.passwordHash, password) : false;
+  const ok = await verify(user?.passwordHash ?? (await getDummyHash()), password).then(
+    (valid) => valid && Boolean(user),
+  );
   if (ok) await db.update(t.loginAttempts).set({ success: true }).where(eq(t.loginAttempts.id, attempt.id));
   if (!user || !ok) return "invalid";
 

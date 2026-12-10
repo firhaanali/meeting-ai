@@ -1,4 +1,5 @@
-import { desc, isNull } from "drizzle-orm";
+import { count, desc, isNull, sql, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import { Header } from "@/components/header";
@@ -7,6 +8,7 @@ import { card } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { getDb, t } from "@/lib/db";
 import { emailConfigured } from "@/lib/email";
+import { formatClock } from "@/lib/transcript";
 
 export default function SettingsPage() {
   return (
@@ -17,7 +19,7 @@ export default function SettingsPage() {
           <div className="space-y-2">
             <h1 className="text-[28px] font-medium leading-tight">Pengaturan</h1>
             <p className="max-w-[60ch] text-[15px] text-fg2">
-              Kirim rekaman Voice Memos dari iPhone langsung ke Meeting AI lewat Shortcut, tanpa membuka aplikasi ini
+              Biaya pemakaian, notifikasi, dan pengiriman rekaman dari iPhone lewat Shortcut
             </p>
           </div>
           <Suspense fallback={<p className="text-sm text-fg3">Memuat…</p>}>
@@ -46,6 +48,21 @@ async function SettingsContent() {
 
   return (
     <>
+      <CostSection />
+
+      <section className="space-y-3">
+        <h2 className="text-[13px] font-medium text-fg2">Notifikasi email</h2>
+        <div className={`${card} space-y-3 px-5 py-4`}>
+          <p className="flex items-start gap-2 text-sm">
+            <span className={`mt-2 size-1.5 shrink-0 rounded-full ${emailConfigured() ? "bg-positive" : "bg-fg3"}`} />
+            {emailConfigured()
+              ? `Aktif, dikirim ke ${process.env.NOTIFY_EMAIL} saat meeting gagal diproses`
+              : "Belum aktif. Isi RESEND_API_KEY dan NOTIFY_EMAIL di Vercel"}
+          </p>
+          {emailConfigured() && <TestEmailButton />}
+        </div>
+      </section>
+
       <section className="space-y-3">
         <h2 className="flex items-baseline gap-2 text-[13px] font-medium text-fg2">
           Token API
@@ -64,19 +81,6 @@ async function SettingsContent() {
               }}
             />
           ))}
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-[13px] font-medium text-fg2">Notifikasi email</h2>
-        <div className={`${card} space-y-3 px-5 py-4`}>
-          <p className="flex items-center gap-2 text-sm">
-            <span className={`size-1.5 rounded-full ${emailConfigured() ? "bg-positive" : "bg-fg3"}`} />
-            {emailConfigured()
-              ? `Aktif, dikirim ke ${process.env.NOTIFY_EMAIL} saat meeting gagal diproses`
-              : "Belum aktif. Isi RESEND_API_KEY dan NOTIFY_EMAIL di Vercel"}
-          </p>
-          {emailConfigured() && <TestEmailButton />}
         </div>
       </section>
 
@@ -157,5 +161,100 @@ function Field({ label, value, copy = true }: { label: string; value: string; co
       <span className="w-44 shrink-0 text-[13px] text-fg3">{label}</span>
       <CopyValue value={value} copy={copy} />
     </div>
+  );
+}
+
+const byMonth = (column: PgColumn) => sql<string>`to_char(${column} at time zone 'Asia/Jakarta', 'YYYY-MM')`;
+const sumNumber = (value: SQL | PgColumn) => sql<number>`coalesce(sum(${value}), 0)`.mapWith(Number);
+
+function usd(value: number) {
+  if (value > 0 && value < 0.005) return "< $0.01";
+  return `$${value.toFixed(2)}`;
+}
+
+async function CostSection() {
+  const db = getDb();
+  const [speech, summaries] = await Promise.all([
+    db
+      .select({
+        month: byMonth(t.meetings.createdAt),
+        meetings: count(),
+        durationMs: sumNumber(t.meetings.durationMs),
+        costUsd: sumNumber(t.meetings.speechCostUsd),
+      })
+      .from(t.meetings)
+      .groupBy(sql`1`),
+    db
+      .select({ month: byMonth(t.summaries.createdAt), costUsd: sumNumber(t.summaries.costUsd) })
+      .from(t.summaries)
+      .groupBy(sql`1`),
+  ]);
+
+  const months = new Map<string, { meetings: number; durationMs: number; speech: number; summary: number }>();
+  const row = (month: string) => months.get(month) ?? { meetings: 0, durationMs: 0, speech: 0, summary: 0 };
+  for (const s of speech) months.set(s.month, { ...row(s.month), meetings: s.meetings, durationMs: s.durationMs, speech: s.costUsd });
+  for (const s of summaries) months.set(s.month, { ...row(s.month), summary: s.costUsd });
+  const rows = [...months.entries()].sort(([a], [b]) => b.localeCompare(a)).slice(0, 6);
+
+  const credit = Number(process.env.SPEECH_CREDIT_USD) || 0;
+  const ratePerHour = Number(process.env.SPEECH_COST_PER_HOUR_USD) || 0;
+  const speechTotal = speech.reduce((sum, s) => sum + s.costUsd, 0);
+  const remaining = Math.max(0, credit - speechTotal);
+  const monthLabel = (month: string) =>
+    new Date(`${month}-15T00:00:00Z`).toLocaleDateString("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
+
+  return (
+    <section className="space-y-3">
+      <h2 className="text-[13px] font-medium text-fg2">Biaya</h2>
+      <div className={`${card} overflow-hidden`}>
+        {credit > 0 && (
+          <div className="space-y-2 border-b border-line px-5 py-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p className="text-sm">
+                Kredit Speechmatics tersisa <span className="font-mono tabular-nums">{usd(remaining)}</span> dari{" "}
+                <span className="font-mono tabular-nums">{usd(credit)}</span>
+              </p>
+              {ratePerHour > 0 && (
+                <p className="text-[13px] text-fg3">≈ {Math.floor(remaining / ratePerHour)} jam audio lagi</p>
+              )}
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-raised">
+              <div className="h-full rounded-full bg-accent" style={{ width: `${(remaining / credit) * 100}%` }} />
+            </div>
+          </div>
+        )}
+        {rows.length === 0 ? (
+          <p className="px-5 py-4 text-sm text-fg3">Belum ada pemakaian</p>
+        ) : (
+          <div>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-[13px] text-fg3">
+                  <th className="px-5 py-2.5 font-normal">Bulan</th>
+                  <th className="px-3 py-2.5 text-right font-normal">Audio</th>
+                  <th className="hidden px-3 py-2.5 text-right font-normal sm:table-cell">Transkripsi</th>
+                  <th className="hidden px-3 py-2.5 text-right font-normal sm:table-cell">Rangkuman</th>
+                  <th className="px-5 py-2.5 text-right font-normal">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line border-t border-line font-mono tabular-nums">
+                {rows.map(([month, r]) => (
+                  <tr key={month}>
+                    <td className="whitespace-nowrap px-5 py-3 font-sans">{monthLabel(month)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right text-fg2">{formatClock(r.durationMs)}</td>
+                    <td className="hidden px-3 py-3 text-right text-fg2 sm:table-cell">{usd(r.speech)}</td>
+                    <td className="hidden px-3 py-3 text-right text-fg2 sm:table-cell">{usd(r.summary)}</td>
+                    <td className="px-5 py-3 text-right">{usd(r.speech + r.summary)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="border-t border-line px-5 py-3 text-[13px] text-fg3">
+          Perkiraan dari durasi audio dan tagihan OpenRouter per meeting. Meeting yang dihapus tidak ikut terhitung
+        </p>
+      </div>
+    </section>
   );
 }

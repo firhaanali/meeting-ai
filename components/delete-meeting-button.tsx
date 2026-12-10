@@ -16,7 +16,7 @@ export function DeleteMeetingButton({ meetingId, title }: { meetingId: string; t
           startTransition(() => deleteMeetingAction(meetingId));
         }
       }}
-      className={`${buttonGhost} mt-0.5 text-[13px] hover:text-negative`}
+      className={`${buttonGhost} text-[13px] hover:text-negative`}
     >
       <Trash2 size={16} strokeWidth={1.5} />
       <span className="hidden sm:inline">{pending ? "Menghapus…" : "Hapus"}</span>

@@ -5,11 +5,14 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { retryMeetingAction } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { DeleteMeetingButton } from "@/components/delete-meeting-button";
 import { Header } from "@/components/header";
 import { MeetingView, type ViewSegment, type ViewSpeaker, type ViewSummary } from "@/components/meeting-view";
 import { StatusBadge, stepLabel } from "@/components/status";
 import { buttonSecondary } from "@/components/ui";
+import { taskKey } from "@/lib/action-items";
 import { requireUser } from "@/lib/auth";
+import { audioRetentionDays } from "@/lib/blob";
 import { getDb, t } from "@/lib/db";
 import type { Summary } from "@/lib/summarizer";
 import { formatClock, speakerDisplayName } from "@/lib/transcript";
@@ -43,7 +46,7 @@ async function MeetingDetail({ params }: { params: PageProps<"/meetings/[id]">["
   const [meeting] = await db.select().from(t.meetings).where(eq(t.meetings.id, id)).limit(1);
   if (!meeting) notFound();
 
-  const [rows, [summaryRow], speakerRows, personRows] = await Promise.all([
+  const [rows, [summaryRow], speakerRows, personRows, [audio], completed] = await Promise.all([
     db
       .select({
         seq: t.transcriptSegments.seq,
@@ -81,7 +84,17 @@ async function MeetingDetail({ params }: { params: PageProps<"/meetings/[id]">["
       .groupBy(t.meetingSpeakers.id, t.persons.name)
       .orderBy(asc(t.meetingSpeakers.displayIndex)),
     db.select({ name: t.persons.name }).from(t.persons).orderBy(asc(t.persons.name)),
+    db
+      .select({ createdAt: t.audioFiles.createdAt })
+      .from(t.audioFiles)
+      .where(eq(t.audioFiles.meetingId, id))
+      .limit(1),
+    db
+      .select({ taskKey: t.completedActionItems.taskKey })
+      .from(t.completedActionItems)
+      .where(eq(t.completedActionItems.meetingId, id)),
   ]);
+  const doneKeys = new Set(completed.map((c) => c.taskKey));
 
   // Longest segments are the clearest voice samples for identifying a speaker.
   const samplesBySpeaker = new Map<string, ViewSpeaker["samples"]>();
@@ -134,6 +147,7 @@ async function MeetingDetail({ params }: { params: PageProps<"/meetings/[id]">["
           owner: i.owner || null,
           due: i.due || null,
           refMs: at(i.segment_id),
+          done: doneKeys.has(taskKey(i.task)),
         })),
         openQuestions: content.open_questions.map((i) => ({ text: i.text, refMs: at(i.segment_id) })),
       }
@@ -142,25 +156,36 @@ async function MeetingDetail({ params }: { params: PageProps<"/meetings/[id]">["
   const inProgress = meeting.status === "processing" || meeting.status === "uploaded";
   const lastEndMs = segments.at(-1)?.endMs ?? 0;
   const visibleSpeakers = speakers.filter((s) => s.status !== "ignored").length;
+  const dateLabel =
+    meeting.recordedAt?.toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "full", timeStyle: "short" }) ??
+    "";
+  const audioUntil = audio
+    ? new Date(audio.createdAt.getTime() + audioRetentionDays() * 86_400_000).toLocaleDateString("id-ID", {
+        timeZone: "Asia/Jakarta",
+        dateStyle: "medium",
+      })
+    : null;
 
   return (
     <div className="mt-4">
       {inProgress && <AutoRefresh />}
       <div className="max-w-3xl space-y-3">
-        <h1 className="text-balance text-[28px] font-medium leading-tight">{meeting.title}</h1>
+        <div className="flex items-start justify-between gap-4">
+          <h1 className="min-w-0 text-balance break-words text-[28px] font-medium leading-tight">{meeting.title}</h1>
+          <DeleteMeetingButton meetingId={meeting.id} title={meeting.title} />
+        </div>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-fg2">
-          <span>
-            {meeting.recordedAt?.toLocaleString("id-ID", {
-              timeZone: "Asia/Jakarta",
-              dateStyle: "full",
-              timeStyle: "short",
-            })}
-          </span>
+          <span>{dateLabel}</span>
           {meeting.durationMs ? (
             <span className="font-mono tabular-nums">{formatClock(meeting.durationMs)}</span>
           ) : null}
           {visibleSpeakers > 0 && <span>{visibleSpeakers} pembicara</span>}
           {meeting.status !== "done" && <StatusBadge status={meeting.status} step={meeting.currentStep} />}
+          {meeting.status === "done" && (
+            <span className="text-fg3">
+              {audioUntil ? `Audio disimpan sampai ${audioUntil}` : "Audio sudah dihapus, transkrip tetap tersimpan"}
+            </span>
+          )}
         </p>
       </div>
 
@@ -184,6 +209,9 @@ async function MeetingDetail({ params }: { params: PageProps<"/meetings/[id]">["
 
       <MeetingView
         meetingId={meeting.id}
+        title={meeting.title}
+        dateLabel={dateLabel}
+        hasAudio={Boolean(audio)}
         durationMs={meeting.durationMs ?? lastEndMs}
         canRegenerate={meeting.status === "done" || meeting.status === "failed"}
         summary={summary}

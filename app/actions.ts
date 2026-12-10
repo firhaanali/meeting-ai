@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { start } from "workflow/api";
 import { z } from "zod";
+import { taskKey } from "@/lib/action-items";
 import { logout, newToken, requireUser, sha256 } from "@/lib/auth";
+import { deleteMeetingBlobs } from "@/lib/blob";
 import { getDb, t } from "@/lib/db";
 import { processMeeting } from "@/workflows/process-meeting";
 
@@ -39,6 +41,30 @@ export async function retryMeetingAction(meetingId: string) {
 
 export async function regenerateSummaryAction(meetingId: string) {
   await restartPipeline(meetingId, ["done", "failed"]);
+}
+
+export async function deleteMeetingAction(meetingId: string) {
+  await requireUser();
+  const id = Uuid.parse(meetingId);
+  await deleteMeetingBlobs(id);
+  await getDb().delete(t.meetings).where(eq(t.meetings.id, id));
+  redirect("/");
+}
+
+export async function setActionItemDoneAction(meetingId: string, task: string, done: boolean) {
+  await requireUser();
+  const id = Uuid.parse(meetingId);
+  const key = taskKey(task).slice(0, 1000);
+  if (!key) return;
+  const db = getDb();
+  if (done) {
+    await db.insert(t.completedActionItems).values({ meetingId: id, taskKey: key }).onConflictDoNothing();
+  } else {
+    await db
+      .delete(t.completedActionItems)
+      .where(and(eq(t.completedActionItems.meetingId, id), eq(t.completedActionItems.taskKey, key)));
+  }
+  refresh();
 }
 
 async function getSpeaker(meetingId: string, speakerId: string) {

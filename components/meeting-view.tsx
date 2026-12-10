@@ -1,10 +1,11 @@
 "use client";
 
-import { Pencil, RefreshCw } from "lucide-react";
+import { Check, Copy, Pencil, RefreshCw } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { regenerateSummaryAction, setSegmentSpeakerAction, setSegmentTextAction } from "@/app/actions";
 import { CorrectionPanel } from "@/components/correction-panel";
 import { SpeakerPanel } from "@/components/speaker-panel";
+import { TaskCheckbox } from "@/components/task-checkbox";
 import { buttonGhost, buttonPrimary, buttonSecondary, buttonSmall, card, speakerColor } from "@/components/ui";
 
 export type ViewSegment = {
@@ -30,7 +31,7 @@ export type ViewSummary = {
   overview: string;
   keyPoints: Item[];
   decisions: Item[];
-  actionItems: (Item & { owner: string | null; due: string | null })[];
+  actionItems: (Item & { owner: string | null; due: string | null; done: boolean })[];
   openQuestions: Item[];
 };
 
@@ -42,7 +43,14 @@ export function clock(ms: number) {
   return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-function TimeChip({ ms, onSeek }: { ms: number; onSeek: (ms: number) => void }) {
+function TimeChip({ ms, onSeek }: { ms: number; onSeek?: (ms: number) => void }) {
+  if (!onSeek) {
+    return (
+      <span className="mt-px inline-flex h-6 shrink-0 items-center px-1.5 font-mono text-xs tabular-nums text-fg3">
+        {clock(ms)}
+      </span>
+    );
+  }
   return (
     <button
       onClick={() => onSeek(ms)}
@@ -56,6 +64,9 @@ function TimeChip({ ms, onSeek }: { ms: number; onSeek: (ms: number) => void }) 
 
 export function MeetingView({
   meetingId,
+  title,
+  dateLabel,
+  hasAudio,
   durationMs,
   canRegenerate,
   summary,
@@ -64,6 +75,9 @@ export function MeetingView({
   knownNames,
 }: {
   meetingId: string;
+  title: string;
+  dateLabel: string;
+  hasAudio: boolean;
   durationMs: number;
   canRegenerate: boolean;
   summary: ViewSummary | null;
@@ -94,6 +108,7 @@ export function MeetingView({
   }
 
   const hasContent = segments.length > 0 || summary;
+  const onSeek = hasAudio ? seek : undefined;
 
   return (
     <>
@@ -101,7 +116,14 @@ export function MeetingView({
         <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-12">
           <div className="space-y-10 lg:col-start-1">
             {summary ? (
-              <SummaryView summary={summary} speakers={speakers} onSeek={seek} />
+              <SummaryView
+                meetingId={meetingId}
+                title={title}
+                dateLabel={dateLabel}
+                summary={summary}
+                speakers={speakers}
+                onSeek={onSeek}
+              />
             ) : (
               <p className="text-sm text-fg3">Rangkuman belum tersedia</p>
             )}
@@ -110,7 +132,12 @@ export function MeetingView({
           <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
             <div className="space-y-4 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-180px)] lg:overflow-y-auto">
               {speakers.length > 0 && (
-                <SpeakerPanel meetingId={meetingId} speakers={speakers} knownNames={knownNames} onListen={seek} />
+                <SpeakerPanel
+                  meetingId={meetingId}
+                  speakers={speakers}
+                  knownNames={knownNames}
+                  onListen={onSeek}
+                />
               )}
               {segments.length > 0 && <CorrectionPanel meetingId={meetingId} />}
               {canRegenerate && (
@@ -137,21 +164,23 @@ export function MeetingView({
               segments={segments}
               speakers={speakers}
               currentMs={currentMs}
-              onSeek={seek}
+              onSeek={onSeek}
             />
           )}
         </div>
       )}
 
-      <PlayerBar
+      {hasAudio && (
+        <PlayerBar
         meetingId={meetingId}
         audioRef={audioRef}
         durationMs={durationMs}
         currentMs={currentMs}
         segments={segments}
-        onTimeUpdate={onTimeUpdate}
-        onSeek={seek}
-      />
+          onTimeUpdate={onTimeUpdate}
+          onSeek={seek}
+        />
+      )}
     </>
   );
 }
@@ -165,7 +194,49 @@ function SectionTitle({ children, count }: { children: React.ReactNode; count?: 
   );
 }
 
-function ItemList({ items, onSeek }: { items: Item[]; onSeek: (ms: number) => void }) {
+function groupByOwner(items: ViewSummary["actionItems"]) {
+  const groups = new Map<string | null, ViewSummary["actionItems"]>();
+  for (const item of items) groups.set(item.owner, [...(groups.get(item.owner) ?? []), item]);
+  return [...groups.entries()].sort(([a, x], [b, y]) => (a === null ? 1 : b === null ? -1 : y.length - x.length));
+}
+
+// WhatsApp-style markup (*bold*) that still reads fine when pasted into email.
+function summaryText(title: string, dateLabel: string, summary: ViewSummary) {
+  const lines = [`*${title}*`, dateLabel, "", summary.overview];
+  const section = (heading: string, items: string[]) => {
+    if (items.length) lines.push("", `*${heading}*`, ...items.map((i) => `• ${i}`));
+  };
+  if (summary.actionItems.length) {
+    lines.push("", "*Action item*");
+    for (const [owner, items] of groupByOwner(summary.actionItems)) {
+      lines.push(`_${owner ?? "Belum ada PIC"}_`);
+      for (const i of items) lines.push(`${i.done ? "☑" : "☐"} ${i.text}${i.due ? ` (tenggat: ${i.due})` : ""}`);
+    }
+  }
+  section("Keputusan", summary.decisions.map((i) => i.text));
+  section("Poin penting", summary.keyPoints.map((i) => i.text));
+  section("Pertanyaan terbuka", summary.openQuestions.map((i) => i.text));
+  return lines.join("\n");
+}
+
+function CopySummaryButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      onClick={async () => {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }}
+      className={`${buttonGhost} text-[13px]`}
+    >
+      {copied ? <Check size={16} strokeWidth={1.5} /> : <Copy size={16} strokeWidth={1.5} />}
+      {copied ? "Tersalin" : "Salin rangkuman"}
+    </button>
+  );
+}
+
+function ItemList({ items, onSeek }: { items: Item[]; onSeek?: (ms: number) => void }) {
   return (
     <ul className="space-y-3">
       {items.map((item, i) => (
@@ -179,28 +250,35 @@ function ItemList({ items, onSeek }: { items: Item[]; onSeek: (ms: number) => vo
 }
 
 function SummaryView({
+  meetingId,
+  title,
+  dateLabel,
   summary,
   speakers,
   onSeek,
 }: {
+  meetingId: string;
+  title: string;
+  dateLabel: string;
   summary: ViewSummary;
   speakers: ViewSpeaker[];
-  onSeek: (ms: number) => void;
+  onSeek?: (ms: number) => void;
 }) {
   const colorByName = new Map(
     speakers.filter((s) => s.named).map((s) => [s.name.replace(/\?$/, ""), speakerColor(s.index)]),
   );
 
-  const groups = new Map<string | null, ViewSummary["actionItems"]>();
-  for (const item of summary.actionItems) groups.set(item.owner, [...(groups.get(item.owner) ?? []), item]);
-  const ordered = [...groups.entries()].sort(([a, x], [b, y]) =>
-    a === null ? 1 : b === null ? -1 : y.length - x.length,
-  );
+  const ordered = groupByOwner(summary.actionItems);
 
   return (
     <>
       <section>
-        <SectionTitle>Ringkasan</SectionTitle>
+        <div className="flex items-start justify-between gap-3">
+          <SectionTitle>Ringkasan</SectionTitle>
+          <div className="-mr-2 -mt-1.5">
+            <CopySummaryButton text={summaryText(title, dateLabel, summary)} />
+          </div>
+        </div>
         <p className="max-w-[68ch] text-base leading-7">{summary.overview}</p>
       </section>
 
@@ -225,11 +303,14 @@ function SummaryView({
                 <ul className="divide-y divide-line">
                   {items.map((item, i) => (
                     <li key={i} className="flex gap-3 px-4 py-3">
-                      <TimeChip ms={item.refMs} onSeek={onSeek} />
-                      <div className="space-y-0.5">
-                        <p className="text-[15px] leading-6">{item.text}</p>
+                      <TaskCheckbox meetingId={meetingId} task={item.text} done={item.done} />
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className={`text-[15px] leading-6 ${item.done ? "text-fg3 line-through" : ""}`}>
+                          {item.text}
+                        </p>
                         {item.due && <p className="text-[13px] text-fg3">Tenggat: {item.due}</p>}
                       </div>
+                      <TimeChip ms={item.refMs} onSeek={onSeek} />
                     </li>
                   ))}
                 </ul>
@@ -274,7 +355,7 @@ function Transcript({
   segments: ViewSegment[];
   speakers: ViewSpeaker[];
   currentMs: number;
-  onSeek: (ms: number) => void;
+  onSeek?: (ms: number) => void;
 }) {
   const [editingSpeakerSeq, setEditingSpeakerSeq] = useState<number | null>(null);
   const [editingTextSeq, setEditingTextSeq] = useState<number | null>(null);
@@ -290,7 +371,7 @@ function Transcript({
     <section className="lg:col-start-1">
       <SectionTitle count={segments.length}>Transkrip</SectionTitle>
       <p className="mb-4 text-[13px] text-fg3">
-        Klik waktu untuk memutar. Ikon pensil untuk memperbaiki teks atau pembicara satu kalimat
+        {onSeek ? "Klik waktu untuk memutar. " : ""}Ikon pensil untuk memperbaiki teks atau pembicara satu kalimat
       </p>
       <ol>
         {segments.map((s, i) => {
@@ -331,7 +412,8 @@ function Transcript({
                 </div>
               )}
               <div
-                className={`group relative flex gap-3 rounded-lg px-2 py-1.5 pr-10 transition-colors duration-150 ${
+                id={`seg-${s.seq}`}
+                className={`group relative flex scroll-mt-24 gap-3 rounded-lg px-2 py-1.5 pr-10 transition-colors duration-150 target:bg-accent-soft ${
                   s.seq === activeSeq ? "bg-raised" : ""
                 }`}
               >

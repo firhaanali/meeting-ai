@@ -1,3 +1,5 @@
+import { deleteRecording, listRecordings } from "./store.js";
+
 const view = document.getElementById("view");
 let timer = null;
 
@@ -44,7 +46,44 @@ async function micGranted() {
   return status?.state === "granted";
 }
 
-const isMeetingTab = (url = "") => /^https:\/\/(meet\.google\.com|([a-z0-9-]+\.)?zoom\.us)\//.test(url);
+const MEETING_HOSTS = /^https:\/\/(meet\.google\.com|([a-z0-9-]+\.)?zoom\.us|teams\.microsoft\.com|teams\.live\.com|teams\.cloud\.microsoft)\//;
+const isMeetingTab = (url = "") => MEETING_HOSTS.test(url);
+
+const dateTime = (iso) =>
+  new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+async function leftoverCards() {
+  const recordings = await listRecordings();
+  await Promise.all(recordings.filter((r) => r.bytes === 0).map((r) => deleteRecording(r.id)));
+  return recordings
+    .filter((r) => r.bytes > 0)
+    .map((r) => {
+      const minutes = Math.max(1, Math.round((Date.parse(r.updatedAt) - Date.parse(r.startedAt)) / 60000));
+      return h(
+        "div",
+        { className: "card" },
+        h("p", { className: "status", textContent: "Ada rekaman yang belum terkirim" }),
+        h("p", {
+          className: "secondary",
+          textContent: `${r.title || "Tanpa judul"} · ${dateTime(r.startedAt)} · ±${minutes} menit (${(r.bytes / 1024 / 1024).toFixed(1)} MB)`,
+        }),
+        h(
+          "div",
+          { className: "row" },
+          button("Kirim sekarang", () => send("recover", { recordingId: r.id }), "primary"),
+          button(
+            "Buang",
+            async () => {
+              if (!confirm("Buang rekaman ini? Tidak bisa dikembalikan.")) return;
+              await deleteRecording(r.id);
+              await render();
+            },
+            "danger",
+          ),
+        ),
+      );
+    });
+}
 
 async function idleView(config) {
   if (!config.serverUrl || !config.token) {
@@ -54,16 +93,18 @@ async function idleView(config) {
     ];
   }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const leftovers = await leftoverCards();
   const title = h("input", { placeholder: "Judul (opsional, dibuat otomatis)", maxLength: 200 });
   const mic = await micGranted();
   return [
+    ...leftovers,
     h(
       "div",
       { className: "card" },
       h("p", { className: "muted", textContent: "Tab yang direkam" }),
       h("p", { className: "truncate", textContent: tab?.title || "Tab ini" }),
       !isMeetingTab(tab?.url) &&
-        h("p", { className: "muted", textContent: "Bukan tab Google Meet atau Zoom web, tetap bisa direkam" }),
+        h("p", { className: "muted", textContent: "Bukan tab Google Meet, Zoom, atau Teams web, tetap bisa direkam" }),
     ),
     h("label", {}, "Judul", title),
     button("Mulai rekam", () => send("start", { tabId: tab.id, title: title.value.trim() }), "primary"),
@@ -115,7 +156,7 @@ function errorView(state) {
   const size = state.sizeBytes ? ` (${(state.sizeBytes / 1024 / 1024).toFixed(1)} MB)` : "";
   return [
     h("p", { className: "error", textContent: `Gagal mengirim: ${state.message}` }),
-    h("p", { className: "muted", textContent: `Rekaman${size} masih tersimpan selama Chrome terbuka` }),
+    h("p", { className: "muted", textContent: `Rekaman${size} tersimpan di Chrome dan tetap bisa dikirim nanti` }),
     h(
       "div",
       { className: "row" },

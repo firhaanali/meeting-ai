@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { retryMeetingAction } from "@/app/actions";
+import { AudioRetention } from "@/components/audio-retention";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Header } from "@/components/header";
 import { MeetingTitle } from "@/components/meeting-title";
@@ -180,10 +181,8 @@ async function MeetingDetail({ params }: { params: PageProps<"/meetings/[id]">["
           ) : null}
           {visibleSpeakers > 0 && <span>{visibleSpeakers} pembicara</span>}
           {meeting.status !== "done" && <StatusBadge status={meeting.status} step={meeting.currentStep} />}
-          {meeting.status === "done" && (
-            <span className="text-fg3">
-              {audioUntil ? `Audio disimpan sampai ${audioUntil}` : "Audio sudah dihapus, transkrip tetap tersimpan"}
-            </span>
+          {(audio || meeting.status === "done") && (
+            <AudioRetention meetingId={meeting.id} until={audioUntil} keep={meeting.keepAudio} />
           )}
         </p>
       </div>

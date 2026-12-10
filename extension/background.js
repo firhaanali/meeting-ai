@@ -13,6 +13,15 @@ async function getConfig() {
   return { serverUrl, token };
 }
 
+async function ensureOffscreen() {
+  if (await hasOffscreen()) return;
+  await chrome.offscreen.createDocument({
+    url: "offscreen.html",
+    reasons: ["USER_MEDIA"],
+    justification: "Merekam audio tab meeting dan mikrofon",
+  });
+}
+
 async function hasOffscreen() {
   const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
   return contexts.length > 0;
@@ -36,13 +45,7 @@ const handlers = {
     if (!(await chrome.permissions.contains({ origins: [origin] }))) {
       throw new Error("Izin akses ke Meeting AI belum diberikan. Buka pengaturan ekstensi lalu simpan ulang");
     }
-    if (!(await hasOffscreen())) {
-      await chrome.offscreen.createDocument({
-        url: "offscreen.html",
-        reasons: ["USER_MEDIA"],
-        justification: "Merekam audio tab meeting dan mikrofon",
-      });
-    }
+    await ensureOffscreen();
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
     try {
       const { startedAt, micMissing } = await toOffscreen({ type: "start", streamId, title, config });
@@ -66,7 +69,14 @@ const handlers = {
     const { url, filename } = await toOffscreen({ type: "export" });
     await chrome.downloads.download({ url, filename, saveAs: true });
   },
+  async recover({ recordingId }) {
+    const config = await getConfig();
+    if (!config.serverUrl || !config.token) throw new Error("Isi alamat Meeting AI dan token di pengaturan ekstensi");
+    await ensureOffscreen();
+    await toOffscreen({ type: "recover", recordingId, config });
+  },
   async reset() {
+    if (await hasOffscreen()) await toOffscreen({ type: "discard" });
     await closeOffscreen();
     await setState(IDLE);
   },

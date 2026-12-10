@@ -1,3 +1,5 @@
+import { appendChunk, createRecording, deleteRecording, loadRecording } from "./store.js";
+
 // MP4/AAC keeps duration metadata so the app's player can seek; Chrome's WebM output has none.
 const MIME_TYPES = ["audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/webm;codecs=opus"];
 const EXTENSIONS = { "audio/mp4": "m4a", "audio/webm": "webm" };
@@ -33,17 +35,25 @@ async function start({ streamId, title, config }) {
   const mimeType = MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
   const recorder = new MediaRecorder(mix.stream, { mimeType, audioBitsPerSecond: 64_000 });
   session = {
+    id: crypto.randomUUID(),
     recorder,
     context,
     streams: [tab, mic].filter(Boolean),
     chunks: [],
+    saved: Promise.resolve(),
     blob: null,
     contentType: mimeType.split(";")[0],
     startedAt: new Date().toISOString(),
     title,
     config,
   };
-  recorder.ondataavailable = (e) => e.data.size && session.chunks.push(e.data);
+  const { id, contentType, startedAt } = session;
+  await createRecording({ id, contentType, startedAt, title });
+  recorder.ondataavailable = (e) => {
+    if (!e.data.size) return;
+    session.chunks.push(e.data);
+    session.saved = session.saved.then(() => appendChunk(id, e.data)).catch((err) => console.warn("Chunk not saved", err));
+  };
   tab.getAudioTracks()[0].addEventListener("ended", () => stop());
   recorder.start(10_000);
   return { startedAt: session.startedAt, micMissing: !mic };
@@ -57,6 +67,7 @@ async function stop() {
   });
   session.streams.forEach((s) => s.getTracks().forEach((track) => track.stop()));
   await session.context.close();
+  await session.saved;
   session.blob = new Blob(session.chunks, { type: session.contentType });
   session.chunks = [];
   // Upload progress is reported through state messages; the caller must not wait minutes for a reply.
@@ -68,6 +79,21 @@ function retry({ config }) {
   if (!session?.blob) throw new Error("Rekaman tidak ditemukan");
   session.config = config;
   upload(session);
+  return {};
+}
+
+async function recover({ recordingId, config }) {
+  const saved = await loadRecording(recordingId);
+  if (!saved) throw new Error("Rekaman tidak ditemukan");
+  const { id, contentType, startedAt, title } = saved.meta;
+  session = { id, blob: saved.blob, contentType, startedAt, title, config };
+  upload(session);
+  return {};
+}
+
+async function discard() {
+  if (session?.id) await deleteRecording(session.id);
+  session = null;
   return {};
 }
 
@@ -121,6 +147,7 @@ async function upload(s) {
       title: s.title || undefined,
       recorded_at: s.startedAt,
     });
+    await deleteRecording(s.id);
     await report({ status: "done", meetingUrl: done.meeting_url, message: done.message });
   } catch (err) {
     await report({ status: "error", message: err.message, sizeBytes: s.blob.size });
@@ -129,7 +156,7 @@ async function upload(s) {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.target !== "offscreen") return;
-  const handler = { start, stop, retry, export: exportRecording }[message.type];
+  const handler = { start, stop, retry, recover, discard, export: exportRecording }[message.type];
   if (!handler) return;
   Promise.resolve()
     .then(() => handler(message))

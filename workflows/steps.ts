@@ -293,6 +293,7 @@ export async function pruneExpiredAudio() {
     .where(
       and(
         eq(t.meetings.status, "done"),
+        eq(t.meetings.keepAudio, false),
         lt(t.audioFiles.createdAt, sql`now() - make_interval(days => ${audioRetentionDays()})`),
       ),
     );

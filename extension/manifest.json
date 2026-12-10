@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Meeting AI Recorder",
-  "description": "Rekam audio Google Meet / Zoom web beserta mikrofon, lalu kirim ke Meeting AI.",
-  "version": "0.1.0",
+  "description": "Rekam audio Google Meet, Zoom, atau Teams web beserta mikrofon, lalu kirim ke Meeting AI.",
+  "version": "0.2.0",
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",
     "tabCapture",
     "offscreen",
     "storage",
+    "unlimitedStorage",
     "downloads"
   ],
   "optional_host_permissions": [

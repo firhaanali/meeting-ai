@@ -8,6 +8,7 @@ import {
   markDone,
   markFailed,
   markStep,
+  notifyFailure,
   mergeChunkSummaries,
   pruneExpiredAudio,
   saveSummary,
@@ -61,6 +62,11 @@ export async function processMeeting(meetingId: string) {
     await markDone(meetingId);
   } catch (err) {
     await markFailed(meetingId, err instanceof Error ? err.message : String(err));
+    try {
+      await notifyFailure(meetingId);
+    } catch (notifyErr) {
+      console.warn("Failure email not sent", notifyErr);
+    }
     throw err;
   }
 

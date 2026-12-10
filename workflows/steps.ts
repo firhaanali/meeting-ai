@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, lt, max, sql } from "drizzle-orm";
-import { FatalError } from "workflow";
+import { FatalError, getStepMetadata } from "workflow";
 import { audioRetentionDays, createReadUrl, deleteBlobs, putJson, readJson, speechResultPathname } from "@/lib/blob";
 import { getDb, t } from "@/lib/db";
+import { emailConfigured, sendEmail } from "@/lib/email";
 import { getSpeechProvider } from "@/lib/speech";
+import { stepLabel } from "@/lib/status";
 import {
   chunkTranscript,
   mergeSummaries,
@@ -43,6 +45,29 @@ export async function markFailed(meetingId: string, message: string) {
     .update(t.meetings)
     .set({ status: "failed", error: message.slice(0, 1000), updatedAt: new Date() })
     .where(eq(t.meetings.id, meetingId));
+}
+
+export async function notifyFailure(meetingId: string) {
+  "use step";
+  if (!emailConfigured()) return;
+  const [meeting] = await getDb()
+    .select({ title: t.meetings.title, step: t.meetings.currentStep, error: t.meetings.error })
+    .from(t.meetings)
+    .where(eq(t.meetings.id, meetingId))
+    .limit(1);
+  if (!meeting) return;
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  await sendEmail({
+    subject: `Gagal diproses: ${meeting.title}`,
+    text: [
+      `Meeting "${meeting.title}" gagal di tahap ${stepLabel(meeting.step)}.`,
+      "",
+      `Penyebab: ${meeting.error ?? "tidak diketahui"}`,
+      "",
+      host ? `Buka meeting lalu tekan "Coba lagi": https://${host}/meetings/${meetingId}` : "",
+    ].join("\n"),
+    idempotencyKey: `meeting-failed:${getStepMetadata().stepId}`,
+  });
 }
 
 export async function hasTranscript(meetingId: string) {

@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Versi | 2.0 (draft) — pindah dari Mac lokal ke cloud (Vercel) |
-| Tanggal | 2026-12-09 |
+| Versi | 2.1 — disinkronkan dengan implementasi |
+| Tanggal | 2026-12-10 |
 | Pemilik | Pengguna tunggal (pribadi) |
-| Status | Menunggu review |
+| Status | Berjalan — Fase 0–3 selesai, Fase 4 & 6 sebagian (lihat §14). Pekerjaan tertunda di `docs/BACKLOG.md` |
 
 ### Perubahan dari v1.0
 
@@ -104,7 +104,7 @@ Target total < $10/bulan untuk ±6–12 jam audio per bulan. Semua biaya per mee
 
 ### 3.3 Konfigurasi
 
-Semua nama model dan vendor dari environment variable (`SPEECH_PROVIDER`, `OPENROUTER_MODEL`, dll.), tidak di-hardcode.
+Semua nama model dan vendor dari environment variable (`SPEECH_PROVIDER`, `OPENROUTER_MODEL`, dll.), tidak di-hardcode. Daftar lengkap ada di `.env.example`, termasuk `AUDIO_RETENTION_DAYS` (lama simpan audio), `SPEECH_CREDIT_USD` (kredit vendor yang ditampilkan di Pengaturan), dan `RESEND_API_KEY` + `NOTIFY_EMAIL` (email notifikasi gagal).
 
 ---
 
@@ -145,7 +145,7 @@ Semua nama model dan vendor dari environment variable (`SPEECH_PROVIDER`, `OPENR
 |---|---|---|
 | App (UI + API) | Next.js (App Router) + TypeScript + Tailwind | Satu project, satu deploy di Vercel; tidak perlu backend terpisah karena tidak ada ML lokal |
 | Pipeline | Vercel Workflow (`"use workflow"` / `"use step"`) | Durable, retry per step, bisa menunggu webhook vendor tanpa function berjalan; tidak terkena batas 300 detik |
-| Database | Neon Postgres (Vercel Marketplace) + Drizzle ORM | Serverless, free tier, ada `pgvector` (voice embedding) dan full-text search |
+| Database | Neon Postgres (Vercel Marketplace) + Drizzle ORM | Serverless, free tier, `pg_trgm` untuk pencarian transkrip |
 | Penyimpanan audio | Vercel Blob — store **private** | Upload langsung dari client (lewati batas 4,5 MB), akses hanya lewat URL sementara |
 | Speech-to-text + diarization | API speech, di belakang interface `SpeechProvider` | Vendor dipilih lewat uji Fase 0 (lihat §6.1) |
 | LLM rangkuman | OpenRouter (API kompatibel OpenAI), model via `OPENROUTER_MODEL` | Mudah ganti model; `data_collection: "deny"` |
@@ -157,7 +157,7 @@ Semua nama model dan vendor dari environment variable (`SPEECH_PROVIDER`, `OPENR
 | Interface | Implementasi awal | Catatan |
 |---|---|---|
 | `SpeechProvider` | Vendor pemenang Fase 0 | `submit(audioUrl, options, webhookUrl)` + `parseResult(payload)` → segmen, kata, speaker, timestamp |
-| `SpeakerEmbedder` | Diputuskan di Fase 4 (lihat §7.4) | Menghasilkan embedding per cluster |
+| `SpeakerEmbedder` | Tidak dibuat — identifier suara dari Speechmatics (lihat §7.4) | Identifier disimpan di `meeting_speakers.speaker_identifiers` |
 | `LLMProvider` | `OpenRouterProvider` | — |
 
 ---
@@ -189,7 +189,7 @@ Izin mikrofon diminta sekali lewat halaman extension (options page), karena offs
 
 ### 5.3 Upload manual
 
-Drag & drop file audio di halaman web → upload langsung ke Blob (`@vercel/blob/client`) → sama dengan alur 5.1 mulai langkah 3.3.
+Drag & drop file audio di halaman web → alur init → PUT (presigned URL, langsung ke Blob) → complete yang sama dengan 5.1.
 
 ---
 
@@ -199,9 +199,9 @@ Pipeline adalah satu **workflow** per meeting. Setiap step menyimpan hasilnya ke
 
 | # | Step | Input → Output | Catatan |
 |---|---|---|---|
-| 1 | `transcribe` | URL audio sementara → segmen + kata + label speaker + timestamp | Kirim ke vendor dengan `webhookUrl` dari `createWebhook()`; workflow **berhenti (tanpa biaya compute)** sampai vendor memanggil balik. Bahasa default `id`; glosarium istilah dari Settings dikirim sebagai custom vocabulary jika vendor mendukung. Untuk file stereo extension: mode multichannel |
+| 1 | `transcribe` | URL audio sementara → segmen + kata + label speaker + timestamp | Kirim ke vendor dengan `webhookUrl` dari `createWebhook()`; workflow **berhenti (tanpa biaya compute)** sampai vendor memanggil balik. Bahasa default `id`; kamus istilah dari halaman **Kamus** (tabel `vocabulary_terms`, dengan `sounds_like`) + nama orang di voice library dikirim sebagai `additional_vocab`. Untuk file stereo extension: mode multichannel |
 | 2 | `store_transcript` | hasil vendor → `transcript_segments` + `meeting_speakers` | Segmen dipecah jika speaker berganti; tiap segmen punya ID urut |
-| 3 | `identify` | embedding per cluster → cocokkan dengan voice library | Aktif mulai Fase 4; lihat §7 |
+| 3 | `identify` | identifier suara orang yang sudah dikonfirmasi → label cluster | Dikerjakan vendor di dalam step `transcribe` (speaker identification Speechmatics, §7.4); tidak ada step terpisah |
 | 4 | `summarize` | transkrip berlabel → JSON rangkuman | Lihat §8 |
 
 Status meeting: `uploaded → processing(<step>) → done | failed(<step>)`.
@@ -210,10 +210,13 @@ Kegagalan:
 
 - Error sementara (timeout, 429, 5xx) → `RetryableError`, di-retry otomatis dengan backoff oleh Workflow.
 - Error permanen (file rusak, format tidak didukung) → `FatalError`, status `failed` + pesan jelas.
-- Webhook vendor tidak datang dalam 30 menit → cek status job ke vendor (polling sekali), lalu gagal jika tetap tidak ada hasil.
+- Selain menunggu webhook, status job dicek ke vendor setiap 2 menit; gagal jika belum selesai dalam 2 jam.
+- Saat meeting gagal, email notifikasi dikirim (Resend) jika `RESEND_API_KEY` dan `NOTIFY_EMAIL` diisi. Gagal kirim email tidak memengaruhi pipeline.
 - Tombol **Retry** di UI menjalankan ulang workflow; step yang sudah selesai dilewati.
 
 Halaman detail meeting menampilkan step yang sedang berjalan. Transkrip boleh ditampilkan sebelum rangkuman selesai.
+
+Setelah sebuah meeting selesai diproses, audio meeting lain yang berumur lebih dari `AUDIO_RETENTION_DAYS` (default 30 hari) dihapus dari Blob. Transkrip, rangkuman, dan hasil mentah vendor tetap disimpan. Pembersihan dijalankan saat ada meeting baru karena penyimpanan hanya bertambah saat upload.
 
 ### 6.1 Pemilihan vendor speech (Fase 0)
 
@@ -311,6 +314,7 @@ Kolom `embedding_model` disimpan di setiap voice sample. Jika sumber/model embed
 - Error jaringan / rate limit → `RetryableError` (retry otomatis dengan backoff); jika tetap gagal, step `summarize` berstatus `failed` dan bisa di-retry manual.
 - Model, jumlah token, dan biaya per rangkuman disimpan di tabel `summaries`.
 - Rangkuman bisa **di-generate ulang** (mis. setelah nama speaker diperbaiki); setiap versi disimpan.
+- Action item bisa dicentang selesai (tabel `completed_action_items`, kunci = teks tugas yang dinormalisasi). Centang hilang jika teks tugas berubah setelah rangkuman dibuat ulang.
 
 ---
 
@@ -318,38 +322,38 @@ Kolom `embedding_model` disimpan di setiap voice sample. Jika sumber/model embed
 
 ```
 app_user        (id, username, password_hash, created_at)
-sessions        (id, user_id, expires_at, created_at)
-login_attempts  (id, ip, success, created_at)                 -- untuk rate limit login
-api_tokens      (id, name, token_hash, last_used_at, created_at, revoked_at)
+sessions        (id, user_id, token_hash, expires_at, created_at)    -- token acak, disimpan sebagai SHA-256
+login_attempts  (id, ip, success, created_at)                        -- rate limit login
+api_tokens      (id, name, token_hash, last_used_at, revoked_at, created_at)
 
-meetings        (id, title, source, recorded_at, duration_ms, status, current_step,
-                 error, language, workflow_run_id, speech_cost_usd,
+meetings        (id, title, auto_title, source, recorded_at, duration_ms, status,
+                 current_step, error, language, workflow_run_id, speech_cost_usd,
                  created_at, updated_at)
                  source ∈ {upload, ios_shortcut, extension}
                  status ∈ {uploaded, processing, done, failed}
+                 auto_title = true sampai judul diubah pengguna (judul AI boleh menimpa)
 
-audio_files     (id, meeting_id, blob_pathname, content_type, size_bytes,
-                 channels, duration_ms, created_at)
-                 channels: 1 = mono; 2 = stereo extension (kiri mic, kanan remote)
+audio_files     (id, meeting_id, blob_pathname, content_type, size_bytes, channels, created_at)
+                 row dihapus bersama file Blob saat audio melewati AUDIO_RETENTION_DAYS
 
 speech_jobs     (id, meeting_id, provider, provider_job_id, status,
                  raw_result_pathname, created_at, finished_at)
 
 persons         (id, name, notes, is_owner, created_at)
 
-meeting_speakers(id, meeting_id, cluster_label, channel NULL, person_id NULL,
-                 match_status, match_score NULL)
-                 match_status ∈ {auto, suggested, confirmed, unknown}
+meeting_speakers(id, meeting_id, cluster_label, display_index, channel NULL,
+                 person_id NULL, match_status, match_score NULL, speaker_identifiers NULL)
+                 match_status ∈ {auto, suggested, confirmed, unknown, ignored}
+                 speaker_identifiers = identifier suara dari vendor (pengganti tabel voice_samples)
 
-voice_samples   (id, person_id, meeting_id, embedding vector(N), embedding_model,
-                 source, speech_duration_ms, created_at)
-
-transcript_segments (id, meeting_id, seq, meeting_speaker_id, start_ms, end_ms,
-                     text, words_json, search_tsv tsvector GENERATED)
-                     -- index GIN pada search_tsv (config 'simple')
+transcript_segments (id, meeting_id, seq, meeting_speaker_id, start_ms, end_ms, text, words_json)
+                     -- index GIN trigram (pg_trgm) pada text untuk pencarian
 
 summaries       (id, meeting_id, version, llm_model, content_json,
                  prompt_tokens, completion_tokens, cost_usd, created_at)
+
+vocabulary_terms        (id, term, sounds_like[], created_at)        -- halaman Kamus
+completed_action_items  (meeting_id, task_key, created_at)            -- centang action item
 ```
 
 ### Penyimpanan file (Vercel Blob, private)
@@ -359,36 +363,21 @@ meetings/<meeting_id>/original.<ext>       # tidak pernah diubah / ditimpa
 meetings/<meeting_id>/speech_result.json   # hasil mentah vendor (untuk reprocess tanpa bayar ulang)
 ```
 
-Hapus meeting = hapus row database + file Blob + voice sample terkait + permintaan hapus data ke vendor speech (jika API-nya tersedia).
+Hapus meeting = hapus row database (cascade ke transkrip, pembicara, rangkuman, centang) + semua file Blob di `meetings/<meeting_id>/`. Data di vendor speech sudah dihapus segera setelah hasil diambil.
 
 ---
 
 ## 10. API
 
-Semua endpoint di bawah `/api`. Web/PWA memakai session cookie (HttpOnly); Shortcut & extension memakai `Bearer` API token.
+Hanya alur yang dipakai klien luar (Shortcut, extension) dan file audio yang berupa API route. Aksi dari web app (ubah judul, hapus meeting, beri nama pembicara, koreksi teks, kamus, token, centang tugas, generate ulang rangkuman) memakai **Server Actions** Next.js dengan cek login di setiap aksi.
 
-| Method | Path | Fungsi |
-|---|---|---|
-| POST | `/auth/login` | Login → session cookie |
-| POST | `/auth/logout` | Logout |
-| POST | `/uploads/init` | Validasi nama/ukuran/tipe → URL upload Blob sementara + `upload_id` |
-| POST | `/uploads/complete` | Verifikasi file di Blob → buat meeting + start workflow |
-| POST | `/webhooks/speech/...` | Endpoint webhook dari `createWebhook()` (token acak per run) |
-| GET | `/meetings` | List meeting (status, durasi, tanggal), filter & search |
-| GET | `/meetings/{id}` | Detail: metadata, speakers, rangkuman terbaru, status step |
-| GET | `/meetings/{id}/transcript` | Segmen transkrip berlabel |
-| GET | `/meetings/{id}/audio` | Cek auth → redirect ke URL Blob sementara (Range/seek ditangani Blob) |
-| PATCH | `/meetings/{id}` | Ubah judul / tanggal |
-| DELETE | `/meetings/{id}` | Hapus meeting + audio + voice sample terkait |
-| POST | `/meetings/{id}/retry` | Jalankan ulang workflow dari step yang gagal |
-| POST | `/meetings/{id}/summaries` | Generate ulang rangkuman |
-| PATCH | `/meetings/{id}/speakers/{sid}` | Assign person / konfirmasi / tolak |
-| POST | `/meetings/{id}/speakers/merge` | Merge dua cluster |
-| PATCH | `/segments/{id}` | Ubah speaker satu segmen |
-| GET/POST/PATCH/DELETE | `/persons` | Kelola voice library |
-| GET | `/search?q=` | Full-text search seluruh transkrip |
-| GET/POST/DELETE | `/tokens` | Kelola API token (Shortcut, extension) |
-| GET | `/health` | Health check |
+| Method | Path | Fungsi | Auth |
+|---|---|---|---|
+| POST | `/api/uploads/init` | Validasi nama/ukuran/tipe → URL upload Blob sementara + `upload_id` + `complete_url` | Session / Bearer |
+| POST | `/api/uploads/complete` | Verifikasi file di Blob → buat meeting + start workflow; respons selalu berisi `message` untuk notifikasi Shortcut | Session / Bearer |
+| GET | `/api/meetings/{id}/audio` | Cek auth → redirect ke URL Blob sementara (Range/seek ditangani Blob) | Session / Bearer |
+| GET | `/api/health` | Health check | — |
+| POST | `/.well-known/workflow/v1/webhook/{token}` | Callback vendor speech (dibuat `createWebhook()`, token acak per run) | Token di URL |
 
 Batas upload: maks. 500 MB per file, dipaksa oleh presigned URL (ukuran & Content-Type per ekstensi). File yang ternyata bukan audio valid ditolak vendor speech → meeting `failed` dengan pesan jelas.
 
@@ -398,10 +387,13 @@ Batas upload: maks. 500 MB per file, dipaksa oleh presigned URL (ukuran & Conten
 
 | Halaman | Isi |
 |---|---|
-| **Daftar meeting** | Kartu: judul, tanggal, durasi, peserta, status (badge progress). Search bar. Tombol upload |
-| **Detail meeting** | Atas: rangkuman (overview, poin penting, keputusan, action item, pertanyaan terbuka). Bawah: transkrip per pembicara. Player audio menempel di bawah layar; klik kalimat / item rangkuman → seek. Panel pembicara untuk rename/konfirmasi/merge |
-| **Voice library** | Daftar person, jumlah sample, meeting terakhir; edit/hapus |
-| **Settings** | Model LLM, vendor speech, glosarium istilah, threshold pencocokan, API token, ganti password, total biaya bulan ini |
+| **Meeting** (`/`) | Upload, kotak cari, daftar meeting (judul, tanggal, durasi, status progress) |
+| **Detail meeting** | Judul (bisa diubah) + hapus meeting. Rangkuman (overview, action item per PIC dengan centang, keputusan, poin penting, pertanyaan terbuka) + tombol salin format WhatsApp. Transkrip per pembicara dengan edit per kalimat. Panel pembicara (beri nama, konfirmasi saran, tandai tidak jelas, dengar contoh suara), panel ganti istilah, generate ulang rangkuman. Player audio + timeline per pembicara menempel di bawah; klik waktu → seek. Info sampai kapan audio disimpan |
+| **Tugas** | Semua action item dari semua meeting, per orang, tab Terbuka/Selesai, link ke kalimat sumber |
+| **Cari** | Hasil pencarian judul + transkrip, kata yang cocok ditandai, link langsung ke kalimat |
+| **Pembicara** | Voice library: daftar orang, ubah nama (otomatis merge jika nama sama), hapus |
+| **Kamus** | Istilah yang sering salah dengar + "sering tertulis sebagai" |
+| **Pengaturan** | Rekap biaya per bulan + sisa kredit Speechmatics, status & tes notifikasi email, API token, panduan membuat Shortcut |
 
 PWA di iPhone: tampilan responsif, fokus baca rangkuman + transkrip + putar audio.
 
@@ -413,12 +405,13 @@ App ini terbuka di internet publik, sehingga autentikasi menjadi pertahanan utam
 
 | Area | Ketentuan |
 |---|---|
-| Autentikasi web | Login username + password (argon2id); session cookie HttpOnly, Secure, SameSite=Lax; semua halaman & API wajib login kecuali `/auth/login`, `/health`, dan webhook |
-| Rate limit login | Maks. 5 percobaan gagal per IP per 15 menit (tabel `login_attempts`) |
+| Autentikasi web | Login username + password (argon2id); session cookie HttpOnly, Secure, SameSite=Lax, berlaku 30 hari; semua halaman & API wajib login kecuali `/login`, `/api/health`, dan webhook workflow. Username yang tidak ada tetap diverifikasi ke hash dummy agar waktu respons tidak membocorkan username |
+| Rate limit login | Maks. 5 percobaan gagal per IP per 15 menit (tabel `login_attempts`) + Vercel Firewall: maks. 10 request `POST /login` per menit per IP. Password maks. 256 karakter |
 | API token | Dibuat di Settings, ditampilkan **sekali**, disimpan sebagai hash, bisa di-revoke, `last_used_at` dicatat |
 | Webhook vendor | URL dari `createWebhook()` memakai token acak per run; payload juga diverifikasi dengan signature vendor jika tersedia |
 | Audio di Blob | Store **private**; tidak ada URL publik permanen. Akses hanya lewat URL sementara (berumur pendek) setelah cek auth |
-| Rahasia | `OPENROUTER_API_KEY`, API key vendor speech, `SESSION_SECRET` di Vercel Environment Variables; `.env.example` tanpa nilai |
+| Rahasia | `OPENROUTER_API_KEY`, API key vendor speech, `RESEND_API_KEY` di Vercel Environment Variables; `.env.example` tanpa nilai. Session dan API token disimpan sebagai hash SHA-256 |
+| Header keamanan | `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy` (kamera/mikrofon/lokasi mati), HSTS |
 | Vendor speech | Audio dikirim lewat URL sementara; vendor wajib tanpa retensi / tidak melatih data; hapus data di vendor setelah hasil diterima jika API tersedia |
 | OpenRouter | Hanya teks transkrip (+ nama pembicara). `provider.data_collection: "deny"` |
 | Data biometrik | Voice sample = data biometrik (UU PDP No. 27/2022). Hapus person = hapus semua sample-nya. Minta persetujuan peserta sebelum merekam |
@@ -430,44 +423,51 @@ App ini terbuka di internet publik, sehingga autentikasi menjadi pertahanan utam
 
 ```
 meeting-ai/
+├── .github/workflows/ci.yml      # lint + typecheck + test setiap push
 ├── docs/
-│   └── PRD.md
-├── app/                          # Next.js App Router (halaman + API routes)
-│   ├── (auth)/login/
-│   ├── meetings/
-│   ├── persons/
-│   ├── settings/
-│   ├── api/
+│   ├── PRD.md
+│   └── BACKLOG.md                # pekerjaan tertunda
+├── app/                          # Next.js App Router
+│   ├── actions.ts                # Server Actions (semua cek login)
+│   ├── login/
+│   ├── meetings/[id]/
+│   ├── tasks/  search/  persons/  vocabulary/  settings/
+│   ├── api/                      # uploads, audio, health
 │   └── manifest.ts               # PWA manifest
+├── components/                   # UI (client & server components)
 ├── workflows/
-│   └── process-meeting.ts        # "use workflow" + steps
+│   ├── process-meeting.ts        # "use workflow"
+│   └── steps.ts                  # "use step"
 ├── lib/
 │   ├── db/                       # Drizzle schema + client
-│   ├── auth.ts                   # session + API token
-│   ├── blob.ts                   # upload URL, URL sementara
-│   ├── speech/                   # SpeechProvider + implementasi vendor
-│   ├── speaker-id.ts             # embedding + matching
-│   ├── summarizer.ts             # prompt, chunking, validasi Zod
-│   └── llm.ts                    # LLMProvider + OpenRouterProvider
-├── drizzle/                      # migrasi
-├── extension/                    # Chrome MV3
-├── .env.example
-└── .gitignore
+│   ├── auth.ts                   # session, login, API token
+│   ├── blob.ts                   # presigned URL, hapus file, retensi audio
+│   ├── email.ts                  # Resend
+│   ├── speech/                   # SpeechProvider + Speechmatics
+│   ├── summarizer.ts  llm.ts     # prompt, chunking, validasi Zod, OpenRouter
+│   ├── transcript.ts             # token vendor → segmen
+│   └── vocabulary.ts  voice-library.ts
+├── tests/                        # node:test (npm test)
+├── drizzle/                      # migrasi SQL
+├── scripts/create-user.mts
+└── .env.example
 ```
+
+Deploy: setiap push ke `main` di GitHub otomatis di-deploy ke production oleh Vercel.
 
 ---
 
 ## 14. Rencana Fase
 
-| Fase | Isi | Selesai jika |
-|---|---|---|
-| **0 — Validasi** | Uji vendor speech (§6.1) dengan rekaman nyata; uji Shortcut upload langsung ke Blob (init → PUT → complete) | Vendor terpilih & dicatat di §16; satu file Voice Memos berhasil di-upload dari Shortcut |
-| **1 — Core** | Setup Next.js + Neon + Blob + Workflow, auth, upload web, workflow transcribe → summarize, halaman daftar & detail, audio player + seek | Upload 1 rekaman Voice Memos dari web → transkrip berlabel speaker + rangkuman |
-| **2 — iPhone** | API token, iOS Shortcut "Kirim ke Meeting AI", PWA installable | Dari Voice Memos → Share → hasil muncul di PWA |
-| **3 — Koreksi pembicara** | Rename / merge cluster, ubah speaker segmen, generate ulang rangkuman | Transkrip "siapa bicara apa" bisa dikoreksi |
-| **4 — Voice library** | Putuskan sumber embedding (§7.4), pencocokan, status auto/suggested/unknown, kalibrasi threshold | Meeting ke-3 dengan orang yang sama → nama muncul otomatis |
-| **5 — Chrome Extension** | Rekam Meet/Zoom web, file stereo (mic + remote), multichannel | Meeting Google Meet terekam & diproses tanpa upload manual |
-| **6 — Lanjutan** | Export Markdown/docx, import local recording Zoom, tanya-jawab ke arsip meeting, opsi hapus audio otomatis setelah N hari | Sesuai kebutuhan |
+| Fase | Isi | Selesai jika | Status (2026-12-10) |
+|---|---|---|---|
+| **0 — Validasi** | Uji vendor speech (§6.1) dengan rekaman nyata; uji Shortcut upload langsung ke Blob (init → PUT → complete) | Vendor terpilih & dicatat di §16; satu file Voice Memos berhasil di-upload dari Shortcut | Vendor: selesai (Speechmatics). Shortcut: API sudah diuji, belum diuji dari iPhone |
+| **1 — Core** | Setup Next.js + Neon + Blob + Workflow, auth, upload web, workflow transcribe → summarize, halaman daftar & detail, audio player + seek | Upload 1 rekaman Voice Memos dari web → transkrip berlabel speaker + rangkuman | Selesai |
+| **2 — iPhone** | API token, iOS Shortcut "Kirim ke Meeting AI", PWA installable | Dari Voice Memos → Share → hasil muncul di PWA | Kode selesai; menunggu uji di iPhone |
+| **3 — Koreksi pembicara** | Rename / merge cluster, ubah speaker segmen, generate ulang rangkuman | Transkrip "siapa bicara apa" bisa dikoreksi | Selesai, plus koreksi teks & kamus istilah |
+| **4 — Voice library** | Putuskan sumber embedding (§7.4), pencocokan, status auto/suggested/unknown, kalibrasi threshold | Meeting ke-3 dengan orang yang sama → nama muncul otomatis | Sebagian: identifier Speechmatics + status `suggested` berjalan; perlu lebih banyak meeting untuk menilai akurasi |
+| **5 — Chrome Extension** | Rekam Meet/Zoom web, file stereo (mic + remote), multichannel | Meeting Google Meet terekam & diproses tanpa upload manual | Belum dimulai |
+| **6 — Lanjutan** | Export, import local recording Zoom, tanya-jawab ke arsip meeting, hapus audio otomatis setelah N hari | Sesuai kebutuhan | Selesai: hapus audio otomatis, hapus & ubah judul meeting, salin rangkuman, halaman Tugas, pencarian, rekap biaya, notifikasi email (menunggu kunci Resend). Belum: import Zoom, tanya-jawab |
 
 Diarization sudah tersedia sejak Fase 1 karena disediakan vendor speech.
 
@@ -503,9 +503,13 @@ Diarization sudah tersedia sejak Fase 1 karena disediakan vendor speech.
 | Rangkuman merujuk `segment_id`, bukan timestamp | Timestamp dari LLM rawan meleset; ID segmen bisa divalidasi |
 | Bahasa transkripsi default `id` | Meeting mayoritas bahasa Indonesia; bisa diubah per meeting |
 | Hanya label `confirmed` yang menambah voice sample | Mencegah kesalahan identifikasi menumpuk |
-| Vendor speech: **Speechmatics** `standard` + glosarium (`SPEECH_VOCABULARY`), region `eu1` — final untuk saat ini (kredit gratis $100 ≈ 220 jam audio; bake-off 2026-12-09: `enhanced` lebih baik untuk nama/istilah Inggris tapi diarization lebih buruk dan +$0,30/jam; Soniox belum diuji karena tanpa saldo) | Satu-satunya kandidat dengan speaker identification bawaan (identifier suara disimpan di DB kita, dikirim ulang per job) + multichannel + webhook + hapus job via API; tidak melatih data secara default; ±$0,45/jam. Pembanding: Soniox (±$0,10/jam, klaim kuat di bahasa Indonesia, tanpa speaker identification). Keputusan final setelah bake-off rekaman nyata (`npm run bakeoff`) |
+| Vendor speech: **Speechmatics** `standard` + kamus istilah (halaman Kamus), region `eu1` — final (kredit gratis $100 ≈ 220 jam audio; bake-off 2026-12-09: `enhanced` lebih baik untuk nama/istilah Inggris tapi diarization lebih buruk dan +$0,30/jam; Soniox belum diuji karena tanpa saldo) | Satu-satunya kandidat dengan speaker identification bawaan (identifier suara disimpan di DB kita, dikirim ulang per job) + multichannel + webhook + hapus job via API; tidak melatih data secara default; ±$0,45/jam. Pembanding: Soniox (±$0,10/jam, klaim kuat di bahasa Indonesia, tanpa speaker identification) |
 | Model rangkuman default: `deepseek/deepseek-v4.1-flash-1017` (OpenRouter) | Murah (±$0,001–0,005 per meeting 1 jam), context 1M, mendukung structured outputs di banyak provider sehingga tetap bisa dirutekan dengan `data_collection: "deny"`. Diganti lewat `OPENROUTER_MODEL` jika kualitas bahasa Indonesia kurang |
 | Upload langsung ke Blob via **presigned PUT** (`issueSignedToken` + `presignUrl`) | Satu alur untuk web, Shortcut, dan extension; tanpa library JS di sisi client |
+| Pencarian memakai `ILIKE` + index trigram (`pg_trgm`), bukan `tsvector` | Postgres tidak punya konfigurasi bahasa Indonesia; trigram juga menemukan potongan kata dan singkatan seperti "RCU" |
+| Audio asli dihapus otomatis setelah 30 hari (`AUDIO_RETENTION_DAYS`) | Kuota Blob Hobby terbatas dan dipakai bersama; transkrip & rangkuman sudah cukup setelah meeting lewat |
+| Email notifikasi lewat **Resend** (daftar langsung, paket gratis) | Resend via Vercel Marketplace mewajibkan domain sendiri; paket gratis Resend bisa mengirim dari `onboarding@resend.dev` ke email pemilik akun |
+| Aksi web memakai Server Actions, bukan REST API | Lebih sedikit kode; API route hanya untuk klien luar (Shortcut, extension) dan audio |
 
 ## 17. Diserahkan ke Implementer
 

@@ -19,7 +19,7 @@ export default function SettingsPage() {
           <div className="space-y-2">
             <h1 className="text-[28px] font-medium leading-tight">Pengaturan</h1>
             <p className="max-w-[60ch] text-[15px] text-fg2">
-              Biaya pemakaian, notifikasi, dan pengiriman rekaman dari iPhone lewat Shortcut
+              Biaya pemakaian, notifikasi, dan cara mengirim rekaman dari iPhone atau Chrome
             </p>
           </div>
           <Suspense fallback={<p className="text-sm text-fg3">Memuat…</p>}>
@@ -135,6 +135,32 @@ async function SettingsContent() {
           Cara pakai: Voice Memos → pilih rekaman → <b>Bagikan</b> → <b>Kirim ke Meeting AI</b>. Nama aksi di atas
           memakai bahasa Inggris; jika iPhone berbahasa Indonesia, cari aksinya dengan kata kunci “URL”, “Variable”,
           “Dictionary”
+        </p>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-[13px] font-medium text-fg2">Memasang Chrome Extension untuk Google Meet / Zoom web</h2>
+        <ol className={`${card} divide-y divide-line`}>
+          <Step n={1} title="Muat ekstensi">
+            Buka <code>chrome://extensions</code>, nyalakan <b>Developer mode</b>, klik <b>Load unpacked</b>, lalu
+            pilih folder <code>extension</code> di project meeting-ai. Sematkan ikonnya lewat ikon puzzle di toolbar
+          </Step>
+          <Step n={2} title="Hubungkan ke Meeting AI">
+            Klik ikon ekstensi → <b>Buka pengaturan</b>, isi alamat di bawah dan token baru dari bagian Token API di
+            atas (misal nama “Chrome Extension”), lalu <b>Simpan & tes koneksi</b>
+            <Field label="Alamat Meeting AI" value={origin} />
+          </Step>
+          <Step n={3} title="Izinkan mikrofon">
+            Di halaman pengaturan ekstensi, klik <b>Izinkan mikrofon</b> agar suaramu ikut terekam
+          </Step>
+          <Step n={4} title="Rekam meeting">
+            Di tab Google Meet atau Zoom web, klik ikon ekstensi → <b>Mulai rekam</b>. Selesai meeting, klik{" "}
+            <b>Berhenti & kirim</b>. Pakai headphone agar suara peserta tidak terekam dua kali lewat mikrofon
+          </Step>
+        </ol>
+        <p className="text-[13px] text-fg3">
+          Audio tab dan mikrofon digabung jadi satu rekaman, jadi suaramu dikenali lewat voice library seperti
+          peserta lain. Jika upload gagal, rekaman bisa dikirim ulang atau diunduh dari popup ekstensi
         </p>
       </section>
     </>

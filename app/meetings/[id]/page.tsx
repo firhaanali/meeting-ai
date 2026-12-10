@@ -5,8 +5,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { retryMeetingAction } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { DeleteMeetingButton } from "@/components/delete-meeting-button";
 import { Header } from "@/components/header";
+import { MeetingTitle } from "@/components/meeting-title";
 import { MeetingView, type ViewSegment, type ViewSpeaker } from "@/components/meeting-view";
 import { StatusBadge } from "@/components/status";
 import { buttonSecondary } from "@/components/ui";
@@ -172,10 +172,7 @@ async function MeetingDetail({ params }: { params: PageProps<"/meetings/[id]">["
     <div className="mt-4">
       {inProgress && <AutoRefresh />}
       <div className="max-w-3xl space-y-3">
-        <div className="flex items-start justify-between gap-4">
-          <h1 className="min-w-0 text-balance break-words text-[28px] font-medium leading-tight">{meeting.title}</h1>
-          <DeleteMeetingButton meetingId={meeting.id} title={meeting.title} />
-        </div>
+        <MeetingTitle meetingId={meeting.id} title={meeting.title} />
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-fg2">
           <span>{dateLabel}</span>
           {meeting.durationMs ? (

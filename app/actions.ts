@@ -14,6 +14,7 @@ import { getDb, t } from "@/lib/db";
 import { processMeeting } from "@/workflows/process-meeting";
 
 const Uuid = z.uuid();
+const cleanText = (value: string, max: number) => value.trim().replace(/\s+/g, " ").slice(0, max);
 
 export async function logoutAction() {
   await logout();
@@ -51,6 +52,17 @@ export async function deleteMeetingAction(meetingId: string) {
   await deleteMeetingBlobs(id);
   await getDb().delete(t.meetings).where(eq(t.meetings.id, id));
   redirect("/");
+}
+
+export async function renameMeetingAction(meetingId: string, rawTitle: string) {
+  await requireUser();
+  const title = cleanText(rawTitle, 200);
+  if (!title) return;
+  await getDb()
+    .update(t.meetings)
+    .set({ title, autoTitle: false, updatedAt: new Date() })
+    .where(eq(t.meetings.id, Uuid.parse(meetingId)));
+  refresh();
 }
 
 export async function setActionItemDoneAction(meetingId: string, task: string, done: boolean) {
@@ -217,8 +229,6 @@ export async function setSegmentSpeakerAction(meetingId: string, seq: number, sp
     .where(and(eq(t.transcriptSegments.meetingId, meetingId), eq(t.transcriptSegments.seq, seq)));
   refresh();
 }
-
-const cleanText = (value: string, max: number) => value.trim().replace(/\s+/g, " ").slice(0, max);
 
 export async function setSegmentTextAction(meetingId: string, seq: number, rawText: string) {
   await requireUser();

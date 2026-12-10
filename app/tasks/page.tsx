@@ -1,8 +1,8 @@
 import { desc, eq } from "drizzle-orm";
 import { Suspense } from "react";
 import { Header } from "@/components/header";
-import { TaskBoard, type TaskItem } from "@/components/task-board";
-import { taskKey } from "@/lib/action-items";
+import { TaskBoard } from "@/components/task-board";
+import { taskKey, type TaskItem } from "@/lib/action-items";
 import { requireUser } from "@/lib/auth";
 import { getDb, t } from "@/lib/db";
 import type { Summary } from "@/lib/summarizer";

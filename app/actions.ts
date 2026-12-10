@@ -65,6 +65,15 @@ export async function renameMeetingAction(meetingId: string, rawTitle: string) {
   refresh();
 }
 
+export async function setKeepAudioAction(meetingId: string, keep: boolean) {
+  await requireUser();
+  await getDb()
+    .update(t.meetings)
+    .set({ keepAudio: keep })
+    .where(eq(t.meetings.id, Uuid.parse(meetingId)));
+  refresh();
+}
+
 export async function setActionItemDoneAction(meetingId: string, task: string, done: boolean) {
   await requireUser();
   const id = Uuid.parse(meetingId);

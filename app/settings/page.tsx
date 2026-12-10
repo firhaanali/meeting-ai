@@ -139,7 +139,7 @@ async function SettingsContent() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-[13px] font-medium text-fg2">Memasang Chrome Extension untuk Google Meet / Zoom web</h2>
+        <h2 className="text-[13px] font-medium text-fg2">Memasang Chrome Extension untuk Google Meet, Zoom, atau Teams web</h2>
         <ol className={`${card} divide-y divide-line`}>
           <Step n={1} title="Muat ekstensi">
             Buka <code>chrome://extensions</code>, nyalakan <b>Developer mode</b>, klik <b>Load unpacked</b>, lalu
@@ -154,13 +154,14 @@ async function SettingsContent() {
             Di halaman pengaturan ekstensi, klik <b>Izinkan mikrofon</b> agar suaramu ikut terekam
           </Step>
           <Step n={4} title="Rekam meeting">
-            Di tab Google Meet atau Zoom web, klik ikon ekstensi → <b>Mulai rekam</b>. Selesai meeting, klik{" "}
+            Di tab Google Meet, Zoom, atau Teams web, klik ikon ekstensi → <b>Mulai rekam</b>. Selesai meeting, klik{" "}
             <b>Berhenti & kirim</b>. Pakai headphone agar suara peserta tidak terekam dua kali lewat mikrofon
           </Step>
         </ol>
         <p className="text-[13px] text-fg3">
           Audio tab dan mikrofon digabung jadi satu rekaman, jadi suaramu dikenali lewat voice library seperti
-          peserta lain. Jika upload gagal, rekaman bisa dikirim ulang atau diunduh dari popup ekstensi
+          peserta lain. Rekaman disimpan di Chrome selama merekam; jika Chrome tertutup atau upload gagal, popup
+          ekstensi menawarkan untuk mengirim ulang. Aplikasi desktop Teams/Zoom tidak bisa direkam, pakai versi web
         </p>
       </section>
     </>

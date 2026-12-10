@@ -1,0 +1,1 @@
+ALTER TABLE "meetings" ADD COLUMN "keep_audio" boolean DEFAULT false NOT NULL;

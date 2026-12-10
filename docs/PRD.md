@@ -177,7 +177,7 @@ Semua nama model dan vendor dari environment variable (`SPEECH_PROVIDER`, `OPENR
 
 Tidak butuh perangkat lain menyala. Kalau upload gagal (sinyal jelek), Shortcut menampilkan error; rekaman tetap aman di Voice Memos.
 
-### 5.2 Laptop — meeting online (Google Meet / Zoom web)
+### 5.2 Laptop pribadi — meeting online (Google Meet / Zoom / Teams web)
 
 1. Klik ikon extension → **Mulai rekam** di tab meeting (judul opsional).
 2. Extension (`extension/`, Manifest V3) mengambil audio tab lewat `chrome.tabCapture` dan mikrofon lewat `getUserMedia` di offscreen document, lalu **menggabungkannya jadi satu rekaman mono** MP4/AAC 64 kbps (±30 MB per 2 jam).
@@ -187,7 +187,9 @@ Tidak butuh perangkat lain menyala. Kalau upload gagal (sinyal jelek), Shortcut 
 
 Izin mikrofon diminta sekali lewat halaman pengaturan extension, karena offscreen document tidak bisa menampilkan prompt izin. Jika mikrofon tidak diizinkan, perekaman tetap jalan dengan audio tab saja dan popup menampilkan peringatan. Disarankan memakai headphone agar suara peserta tidak terekam dua kali lewat mic.
 
-Jika upload gagal, rekaman tetap ada di memori selama Chrome terbuka: popup menawarkan **Coba kirim lagi**, **Unduh rekaman**, atau **Buang rekaman**.
+Setiap potongan rekaman (10 detik) langsung disimpan ke IndexedDB extension. Jika Chrome crash, tertutup, atau extension dimuat ulang di tengah meeting, popup menampilkan **Ada rekaman yang belum terkirim** dengan pilihan **Kirim sekarang** atau **Buang**. Jika upload gagal, popup menawarkan **Coba kirim lagi**, **Unduh rekaman**, atau **Buang rekaman**. Data di IndexedDB dihapus setelah rekaman terkirim.
+
+Hanya versi **web** yang bisa direkam (tab Chrome); aplikasi desktop Teams/Zoom tidak. Extension hanya dipakai di laptop pribadi.
 
 **Beda dari rencana awal (stereo, kiri mic / kanan tab):** Speechmatics batch hanya mendukung diarization per-suara *atau* per-kanal, tidak keduanya. Mode per-kanal akan menggabungkan semua peserta remote jadi satu label, jadi rekaman digabung mono dan pengguna dikenali lewat voice library.
 
@@ -336,6 +338,7 @@ meetings        (id, title, auto_title, source, recorded_at, duration_ms, status
                  source ∈ {upload, ios_shortcut, extension}
                  status ∈ {uploaded, processing, done, failed}
                  auto_title = true sampai judul diubah pengguna (judul AI boleh menimpa)
+                 keep_audio = true → audio tidak ikut dihapus otomatis
 
 audio_files     (id, meeting_id, blob_pathname, content_type, size_bytes, channels, created_at)
                  row dihapus bersama file Blob saat audio melewati AUDIO_RETENTION_DAYS
@@ -392,7 +395,7 @@ Batas upload: maks. 500 MB per file, dipaksa oleh presigned URL (ukuran & Conten
 | Halaman | Isi |
 |---|---|
 | **Meeting** (`/`) | Upload, kotak cari, daftar meeting (judul, tanggal, durasi, status progress) |
-| **Detail meeting** | Judul (bisa diubah) + hapus meeting. Rangkuman (overview, action item per PIC dengan centang, keputusan, poin penting, pertanyaan terbuka) + tombol salin format WhatsApp. Transkrip per pembicara dengan edit per kalimat. Panel pembicara (beri nama, konfirmasi saran, tandai tidak jelas, dengar contoh suara), panel ganti istilah, generate ulang rangkuman. Player audio + timeline per pembicara menempel di bawah; klik waktu → seek. Info sampai kapan audio disimpan |
+| **Detail meeting** | Judul (bisa diubah) + hapus meeting. Rangkuman (overview, action item per PIC dengan centang, keputusan, poin penting, pertanyaan terbuka) + tombol salin format WhatsApp. Transkrip per pembicara dengan edit per kalimat. Panel pembicara (beri nama, konfirmasi saran, tandai tidak jelas, dengar contoh suara), panel ganti istilah, generate ulang rangkuman. Player audio + timeline per pembicara menempel di bawah; klik waktu → seek. Info sampai kapan audio disimpan, tombol **Simpan permanen** dan **Unduh audio** |
 | **Tugas** | Semua action item dari semua meeting, per orang, tab Terbuka/Selesai, link ke kalimat sumber |
 | **Cari** | Hasil pencarian judul + transkrip, kata yang cocok ditandai, link langsung ke kalimat |
 | **Pembicara** | Voice library: daftar orang, ubah nama (otomatis merge jika nama sama), hapus |
@@ -472,7 +475,7 @@ Deploy: setiap push ke `main` di GitHub otomatis di-deploy ke production oleh Ve
 | **3 — Koreksi pembicara** | Rename / merge cluster, ubah speaker segmen, generate ulang rangkuman | Transkrip "siapa bicara apa" bisa dikoreksi | Selesai, plus koreksi teks & kamus istilah |
 | **4 — Voice library** | Putuskan sumber embedding (§7.4), pencocokan, status auto/suggested/unknown, kalibrasi threshold | Meeting ke-3 dengan orang yang sama → nama muncul otomatis | Sebagian: identifier Speechmatics + status `suggested` berjalan; perlu lebih banyak meeting untuk menilai akurasi |
 | **5 — Chrome Extension** | Rekam Meet/Zoom web, file stereo (mic + remote), multichannel | Meeting Google Meet terekam & diproses tanpa upload manual | Kode selesai & diuji otomatis di Chromium (rekam tab, upload, kirim ulang, unduh); menunggu uji di Google Meet sungguhan |
-| **6 — Lanjutan** | Export, import local recording Zoom, tanya-jawab ke arsip meeting, hapus audio otomatis setelah N hari | Sesuai kebutuhan | Selesai: hapus audio otomatis, hapus & ubah judul meeting, salin rangkuman, halaman Tugas, pencarian, rekap biaya, notifikasi email (menunggu kunci Resend). Belum: import Zoom, tanya-jawab |
+| **6 — Lanjutan** | Export, import local recording Zoom, tanya-jawab ke arsip meeting, hapus audio otomatis setelah N hari | Sesuai kebutuhan | Selesai: hapus audio otomatis (bisa dikecualikan per meeting lewat **Simpan permanen**, plus **Unduh audio**), import rekaman lokal Zoom lewat upload biasa (file `.m4a` audio-only), hapus & ubah judul meeting, salin rangkuman, halaman Tugas, pencarian, rekap biaya, notifikasi email (menunggu kunci Resend). Belum: tanya-jawab |
 
 Diarization sudah tersedia sejak Fase 1 karena disediakan vendor speech.
 

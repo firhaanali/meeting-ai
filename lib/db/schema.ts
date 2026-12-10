@@ -73,6 +73,8 @@ export const meetings = pgTable(
     language: text("language").notNull().default("id"),
     workflowRunId: text("workflow_run_id"),
     speechCostUsd: numeric("speech_cost_usd", { precision: 10, scale: 4 }),
+    // Exempts the original audio from automatic deletion after AUDIO_RETENTION_DAYS.
+    keepAudio: boolean("keep_audio").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

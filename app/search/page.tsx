@@ -5,6 +5,7 @@ import { SearchForm } from "@/components/search-form";
 import { card } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { getDb, t } from "@/lib/db";
+import { likePattern, MIN_QUERY_LENGTH, normalizeQuery, snippet } from "@/lib/search";
 import { formatClock } from "@/lib/transcript";
 
 const MAX_HITS_SHOWN = 3;
@@ -25,25 +26,12 @@ export default function SearchPage({ searchParams }: PageProps<"/search">) {
   );
 }
 
-function snippet(text: string, query: string, radius = 70) {
-  const at = text.toLowerCase().indexOf(query.toLowerCase());
-  if (at < 0) return { before: text.slice(0, radius * 2), match: "", after: "" };
-  const start = Math.max(0, at - radius);
-  const end = Math.min(text.length, at + query.length + radius);
-  return {
-    before: (start > 0 ? "…" : "") + text.slice(start, at),
-    match: text.slice(at, at + query.length),
-    after: text.slice(at + query.length, end) + (end < text.length ? "…" : ""),
-  };
-}
-
 async function Results({ searchParams }: { searchParams: PageProps<"/search">["searchParams"] }) {
   await requireUser();
-  const raw = (await searchParams).q;
-  const q = (Array.isArray(raw) ? raw[0] : raw)?.trim().replace(/\s+/g, " ").slice(0, 100) ?? "";
-  if (q.length < 2) return <SearchForm autoFocus />;
+  const q = normalizeQuery((await searchParams).q);
+  if (q.length < MIN_QUERY_LENGTH) return <SearchForm autoFocus />;
 
-  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const pattern = likePattern(q);
   const db = getDb();
   const meetingCols = {
     meetingId: t.meetings.id,

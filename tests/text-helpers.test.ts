@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { taskKey } from "@/lib/action-items";
+import { regexReplacement, wordPattern } from "@/lib/correction";
+import { likePattern, normalizeQuery, snippet } from "@/lib/search";
+import { summaryText, type ViewSummary } from "@/lib/summary-text";
+
+describe("wordPattern", () => {
+  it("adds word boundaries only next to word characters", () => {
+    assert.equal(wordPattern("arco"), "\\marco\\M");
+    assert.equal(wordPattern("C++"), "\\mC\\+\\+");
+    assert.equal(wordPattern("(RCU)"), "\\(RCU\\)");
+  });
+
+  it("escapes regex metacharacters", () => {
+    assert.equal(wordPattern("a.b"), "\\ma\\.b\\M");
+  });
+
+  it("escapes backslashes in the replacement", () => {
+    assert.equal(regexReplacement("a\\1"), "a\\\\1");
+  });
+});
+
+describe("search helpers", () => {
+  it("normalizes whitespace and takes the first value", () => {
+    assert.equal(normalizeQuery("  daily   limit "), "daily limit");
+    assert.equal(normalizeQuery(["RCU", "x"]), "RCU");
+    assert.equal(normalizeQuery(undefined), "");
+  });
+
+  it("escapes LIKE wildcards", () => {
+    assert.equal(likePattern("50%_a\\b"), "%50\\%\\_a\\\\b%");
+  });
+
+  it("cuts a window around the first case-insensitive match", () => {
+    const text = `${"x".repeat(100)} masuk ke RCU juga ${"y".repeat(100)}`;
+    const s = snippet(text, "rcu", 10);
+    assert.equal(s.match, "RCU");
+    assert.ok(s.before.startsWith("…"));
+    assert.ok(s.after.endsWith("…"));
+    assert.equal(s.before.length, 11);
+  });
+});
+
+describe("taskKey", () => {
+  it("ignores case and spacing", () => {
+    assert.equal(taskKey("  Kirim   Memo ke Grup "), taskKey("kirim memo ke grup"));
+  });
+});
+
+describe("summaryText", () => {
+  it("renders WhatsApp markup with action items grouped by owner", () => {
+    const summary: ViewSummary = {
+      overview: "Membahas limit.",
+      keyPoints: [{ text: "Limit harian", refMs: 0 }],
+      decisions: [],
+      actionItems: [
+        { text: "Cek data", owner: null, due: null, refMs: 0, done: false },
+        { text: "Kirim memo", owner: "Clara", due: "Jumat", refMs: 0, done: true },
+      ],
+      openQuestions: [],
+    };
+    assert.equal(
+      summaryText("Review limit", "Rabu, 9 Desember 2026", summary),
+      [
+        "*Review limit*",
+        "Rabu, 9 Desember 2026",
+        "",
+        "Membahas limit.",
+        "",
+        "*Action item*",
+        "_Clara_",
+        "☑ Kirim memo (tenggat: Jumat)",
+        "_Belum ada PIC_",
+        "☐ Cek data",
+        "",
+        "*Poin penting*",
+        "• Limit harian",
+      ].join("\n"),
+    );
+  });
+});

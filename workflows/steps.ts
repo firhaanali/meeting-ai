@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, max, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
-import { createReadUrl, putJson, readJson, speechResultPathname } from "@/lib/blob";
+import { audioRetentionDays, createReadUrl, deleteBlobs, putJson, readJson, speechResultPathname } from "@/lib/blob";
 import { getDb, t } from "@/lib/db";
 import { getSpeechProvider } from "@/lib/speech";
 import {
@@ -255,4 +255,29 @@ export async function saveSummary(meetingId: string, final: Summary, calls: Summ
       })
       .where(eq(t.meetings.id, meetingId)),
   ]);
+}
+
+// Storage only grows on upload, so expired audio is pruned whenever a new meeting finishes.
+export async function pruneExpiredAudio() {
+  "use step";
+  const db = getDb();
+  const expired = await db
+    .select({ id: t.audioFiles.id, pathname: t.audioFiles.blobPathname })
+    .from(t.audioFiles)
+    .innerJoin(t.meetings, eq(t.audioFiles.meetingId, t.meetings.id))
+    .where(
+      and(
+        eq(t.meetings.status, "done"),
+        lt(t.audioFiles.createdAt, sql`now() - make_interval(days => ${audioRetentionDays()})`),
+      ),
+    );
+  if (expired.length === 0) return 0;
+  await deleteBlobs(expired.map((a) => a.pathname));
+  await db.delete(t.audioFiles).where(
+    inArray(
+      t.audioFiles.id,
+      expired.map((a) => a.id),
+    ),
+  );
+  return expired.length;
 }

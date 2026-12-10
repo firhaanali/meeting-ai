@@ -15,7 +15,7 @@ export function SpeakerPanel({
   meetingId: string;
   speakers: ViewSpeaker[];
   knownNames: string[];
-  onListen: (startMs: number, endMs: number) => void;
+  onListen?: (startMs: number, endMs: number) => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -32,7 +32,9 @@ export function SpeakerPanel({
         <p className="text-[13px] text-fg3">
           {toConfirm > 0
             ? `${toConfirm} dikenali otomatis, perlu dikonfirmasi`
-            : "Klik pembicara untuk mendengar suaranya dan memberi nama"}
+            : onListen
+              ? "Klik pembicara untuk mendengar suaranya dan memberi nama"
+              : "Klik pembicara untuk memberi nama"}
         </p>
       </div>
       <datalist id="known-names">
@@ -75,7 +77,7 @@ function SpeakerRow({
   open: boolean;
   pending: boolean;
   onToggle: () => void;
-  onListen: (startMs: number, endMs: number) => void;
+  onListen?: (startMs: number, endMs: number) => void;
   onAssign: (name: string) => void;
   onUnassign: () => void;
   onConfirm: () => void;
@@ -90,7 +92,7 @@ function SpeakerRow({
   function listen() {
     const next = sampleIndex === null ? 0 : (sampleIndex + 1) % speaker.samples.length;
     setSampleIndex(next);
-    onListen(speaker.samples[next].startMs, speaker.samples[next].endMs);
+    onListen?.(speaker.samples[next].startMs, speaker.samples[next].endMs);
   }
 
   return (
@@ -133,7 +135,7 @@ function SpeakerRow({
             </div>
           )}
 
-          {speaker.samples.length > 0 && (
+          {onListen && speaker.samples.length > 0 && (
             <div className="space-y-2">
               <button onClick={listen} className={`${buttonSecondary} ${buttonSmall}`}>
                 <Play size={14} strokeWidth={1.5} />

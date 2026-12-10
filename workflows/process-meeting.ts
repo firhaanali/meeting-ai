@@ -9,6 +9,7 @@ import {
   markFailed,
   markStep,
   mergeChunkSummaries,
+  pruneExpiredAudio,
   saveSummary,
   storeTranscript,
   submitSpeechJob,
@@ -61,6 +62,12 @@ export async function processMeeting(meetingId: string) {
   } catch (err) {
     await markFailed(meetingId, err instanceof Error ? err.message : String(err));
     throw err;
+  }
+
+  try {
+    await pruneExpiredAudio();
+  } catch (err) {
+    console.warn("Audio pruning failed", err);
   }
 }
 

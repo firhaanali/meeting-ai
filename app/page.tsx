@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Header } from "@/components/header";
+import { SearchForm } from "@/components/search-form";
 import { StatusBadge } from "@/components/status";
 import { card } from "@/components/ui";
 import { UploadForm } from "@/components/upload-form";
@@ -55,6 +56,7 @@ async function MeetingList() {
         )}
       </div>
       <UploadForm />
+      {meetings.length > 0 && <SearchForm />}
       {meetings.length === 0 ? (
         <p className="text-sm text-fg3">Belum ada meeting. Upload rekaman pertama di atas</p>
       ) : (

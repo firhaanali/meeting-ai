@@ -1,7 +1,8 @@
 import "server-only";
-import { BlobNotFoundError, get, head, issueSignedToken, presignUrl, put } from "@vercel/blob";
+import { BlobNotFoundError, del, get, head, issueSignedToken, list, presignUrl, put } from "@vercel/blob";
 
 export const MAX_AUDIO_BYTES = 500 * 1024 * 1024;
+export const audioRetentionDays = () => Number(process.env.AUDIO_RETENTION_DAYS ?? 30);
 
 // Browsers and iOS Shortcuts send different Content-Type aliases.
 export const AUDIO_EXTENSIONS: Record<string, string[]> = {
@@ -62,4 +63,17 @@ export async function readJson<T>(pathname: string): Promise<T | null> {
   const res = await get(pathname, { access: "private", useCache: false });
   if (!res || res.statusCode !== 200) return null;
   return JSON.parse(await new Response(res.stream).text()) as T;
+}
+
+export async function deleteMeetingBlobs(meetingId: string) {
+  let cursor: string | undefined;
+  do {
+    const page = await list({ prefix: `meetings/${meetingId}/`, cursor });
+    if (page.blobs.length) await del(page.blobs.map((b) => b.pathname));
+    cursor = page.hasMore ? page.cursor : undefined;
+  } while (cursor);
+}
+
+export async function deleteBlobs(pathnames: string[]) {
+  if (pathnames.length) await del(pathnames);
 }

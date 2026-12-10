@@ -7,6 +7,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -154,7 +155,10 @@ export const transcriptSegments = pgTable(
     text: text("text").notNull(),
     words: jsonb("words_json").$type<Word[]>().notNull(),
   },
-  (t) => [uniqueIndex("transcript_segments_seq_idx").on(t.meetingId, t.seq)],
+  (t) => [
+    uniqueIndex("transcript_segments_seq_idx").on(t.meetingId, t.seq),
+    index("transcript_segments_text_trgm_idx").using("gin", t.text.op("gin_trgm_ops")),
+  ],
 );
 
 export const summaries = pgTable(
@@ -184,4 +188,17 @@ export const vocabularyTerms = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("vocabulary_terms_term_idx").on(sql`lower(${t.term})`)],
+);
+
+// Action items live in the summary JSON; completion is keyed by normalized task text so it survives re-renders.
+export const completedActionItems = pgTable(
+  "completed_action_items",
+  {
+    meetingId: uuid("meeting_id")
+      .notNull()
+      .references(() => meetings.id, { onDelete: "cascade" }),
+    taskKey: text("task_key").notNull(),
+    completedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.taskKey] })],
 );

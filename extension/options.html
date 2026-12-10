@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pengaturan Meeting AI Recorder</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body>
+    <main class="page">
+      <div>
+        <h1>Meeting AI Recorder</h1>
+        <p class="secondary">Merekam audio tab Google Meet / Zoom web beserta mikrofonmu, lalu mengirimnya ke Meeting AI</p>
+      </div>
+
+      <section>
+        <h2>Koneksi</h2>
+        <form id="connection" class="card">
+          <label>Alamat Meeting AI
+            <input id="serverUrl" type="url" required placeholder="https://nama-app.vercel.app" />
+          </label>
+          <label>Token API
+            <input id="token" type="password" required placeholder="mai_…" autocomplete="off" />
+          </label>
+          <p class="muted">Buat token di Meeting AI → Pengaturan → Token API</p>
+          <div class="row"><button class="primary" type="submit">Simpan & tes koneksi</button></div>
+          <p id="connectionStatus" class="muted"></p>
+        </form>
+      </section>
+
+      <section>
+        <h2>Mikrofon</h2>
+        <div class="card">
+          <p id="micStatus" class="status"><span class="dot"></span>Memeriksa…</p>
+          <p class="muted">Izin diminta sekali di sini karena perekam berjalan di latar belakang dan tidak bisa menampilkan permintaan izin</p>
+          <div class="row"><button id="micButton" type="button">Izinkan mikrofon</button></div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

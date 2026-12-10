@@ -179,13 +179,17 @@ Tidak butuh perangkat lain menyala. Kalau upload gagal (sinyal jelek), Shortcut 
 
 ### 5.2 Laptop — meeting online (Google Meet / Zoom web)
 
-1. Klik ikon extension → **Mulai rekam** di tab meeting.
-2. Extension merekam **satu file stereo**: kanal kiri = `mic` (suara pengguna), kanal kanan = audio tab (peserta lain).
-3. Audio tab tetap diputar ke speaker/headphone (stream disambungkan ulang ke `AudioContext.destination`, karena `tabCapture` membisukan tab secara default).
-4. **Stop** → upload dengan alur init → PUT → complete yang sama (source `extension`).
-5. Pipeline: kanal kiri otomatis diberi label pemilik (`is_owner`); kanal kanan di-diarize.
+1. Klik ikon extension → **Mulai rekam** di tab meeting (judul opsional).
+2. Extension (`extension/`, Manifest V3) mengambil audio tab lewat `chrome.tabCapture` dan mikrofon lewat `getUserMedia` di offscreen document, lalu **menggabungkannya jadi satu rekaman mono** MP4/AAC 64 kbps (±30 MB per 2 jam).
+3. Audio tab tetap diputar ke speaker/headphone (stream disambungkan ulang ke `AudioContext.destination`, karena `tabCapture` membisukan tab).
+4. **Berhenti & kirim** → upload dengan alur init → PUT → complete yang sama (source `extension`). Rekaman otomatis berhenti dan dikirim jika tab meeting ditutup.
+5. Pipeline sama dengan rekaman lain: Speechmatics memisahkan pembicara, voice library mengenali suara pengguna dan peserta yang sudah pernah diberi nama.
 
-Izin mikrofon diminta sekali lewat halaman extension (options page), karena offscreen document tidak bisa menampilkan prompt izin. Disarankan memakai headphone agar suara peserta tidak bocor ke mic.
+Izin mikrofon diminta sekali lewat halaman pengaturan extension, karena offscreen document tidak bisa menampilkan prompt izin. Jika mikrofon tidak diizinkan, perekaman tetap jalan dengan audio tab saja dan popup menampilkan peringatan. Disarankan memakai headphone agar suara peserta tidak terekam dua kali lewat mic.
+
+Jika upload gagal, rekaman tetap ada di memori selama Chrome terbuka: popup menawarkan **Coba kirim lagi**, **Unduh rekaman**, atau **Buang rekaman**.
+
+**Beda dari rencana awal (stereo, kiri mic / kanan tab):** Speechmatics batch hanya mendukung diarization per-suara *atau* per-kanal, tidak keduanya. Mode per-kanal akan menggabungkan semua peserta remote jadi satu label, jadi rekaman digabung mono dan pengguna dikenali lewat voice library.
 
 ### 5.3 Upload manual
 
@@ -447,6 +451,7 @@ meeting-ai/
 │   ├── summarizer.ts  llm.ts     # prompt, chunking, validasi Zod, OpenRouter
 │   ├── transcript.ts             # token vendor → segmen
 │   └── vocabulary.ts  voice-library.ts
+├── extension/                    # Chrome extension MV3 (load unpacked)
 ├── tests/                        # node:test (npm test)
 ├── drizzle/                      # migrasi SQL
 ├── scripts/create-user.mts
@@ -466,7 +471,7 @@ Deploy: setiap push ke `main` di GitHub otomatis di-deploy ke production oleh Ve
 | **2 — iPhone** | API token, iOS Shortcut "Kirim ke Meeting AI", PWA installable | Dari Voice Memos → Share → hasil muncul di PWA | Kode selesai; menunggu uji di iPhone |
 | **3 — Koreksi pembicara** | Rename / merge cluster, ubah speaker segmen, generate ulang rangkuman | Transkrip "siapa bicara apa" bisa dikoreksi | Selesai, plus koreksi teks & kamus istilah |
 | **4 — Voice library** | Putuskan sumber embedding (§7.4), pencocokan, status auto/suggested/unknown, kalibrasi threshold | Meeting ke-3 dengan orang yang sama → nama muncul otomatis | Sebagian: identifier Speechmatics + status `suggested` berjalan; perlu lebih banyak meeting untuk menilai akurasi |
-| **5 — Chrome Extension** | Rekam Meet/Zoom web, file stereo (mic + remote), multichannel | Meeting Google Meet terekam & diproses tanpa upload manual | Belum dimulai |
+| **5 — Chrome Extension** | Rekam Meet/Zoom web, file stereo (mic + remote), multichannel | Meeting Google Meet terekam & diproses tanpa upload manual | Kode selesai & diuji otomatis di Chromium (rekam tab, upload, kirim ulang, unduh); menunggu uji di Google Meet sungguhan |
 | **6 — Lanjutan** | Export, import local recording Zoom, tanya-jawab ke arsip meeting, hapus audio otomatis setelah N hari | Sesuai kebutuhan | Selesai: hapus audio otomatis, hapus & ubah judul meeting, salin rangkuman, halaman Tugas, pencarian, rekap biaya, notifikasi email (menunggu kunci Resend). Belum: import Zoom, tanya-jawab |
 
 Diarization sudah tersedia sejak Fase 1 karena disediakan vendor speech.
@@ -485,7 +490,7 @@ Diarization sudah tersedia sejak Fase 1 karena disediakan vendor speech.
 | R6 | Salah kenali suara (suara mirip, kondisi/sumber rekaman berbeda) | Nama salah di transkrip & action item | Threshold konservatif, status `suggested`, hanya `confirmed` yang menambah sample, kalibrasi per sumber | Medium |
 | R7 | Shortcut tidak bisa upload langsung ke Blob (header yang diwajibkan presigned PUT tidak bisa diset) | Fase 2 terhambat | Vercel Blob mendukung presigned PUT; diuji dengan Shortcut nyata di Fase 0. Alternatif: object storage lain dengan presigned PUT di belakang `lib/blob.ts` | Medium |
 | R8 | Biaya vendor / OpenRouter membengkak | Biaya tak terduga | Catat biaya per meeting; total bulanan di Settings; set limit kredit di dashboard vendor & OpenRouter | Low |
-| R9 | Playback WebM/Opus (extension) tidak didukung Safari iOS | Rekaman extension tidak bisa diputar di iPhone | Verifikasi di Fase 5; jika tidak didukung, rekam ke format yang didukung Safari | Low |
+| R9 | Playback WebM/Opus (extension) tidak didukung Safari iOS | Rekaman extension tidak bisa diputar di iPhone | Teratasi: extension merekam MP4/AAC (WebM dari MediaRecorder Chrome juga tidak menyimpan durasi sehingga tidak bisa di-seek) | Low |
 
 ---
 
@@ -509,6 +514,8 @@ Diarization sudah tersedia sejak Fase 1 karena disediakan vendor speech.
 | Pencarian memakai `ILIKE` + index trigram (`pg_trgm`), bukan `tsvector` | Postgres tidak punya konfigurasi bahasa Indonesia; trigram juga menemukan potongan kata dan singkatan seperti "RCU" |
 | Audio asli dihapus otomatis setelah 30 hari (`AUDIO_RETENTION_DAYS`) | Kuota Blob Hobby terbatas dan dipakai bersama; transkrip & rangkuman sudah cukup setelah meeting lewat |
 | Email notifikasi lewat **Resend** (daftar langsung, paket gratis) | Resend via Vercel Marketplace mewajibkan domain sendiri; paket gratis Resend bisa mengirim dari `onboarding@resend.dev` ke email pemilik akun |
+| Extension merekam **mono gabungan** (tab + mic), bukan stereo per kanal | Speechmatics batch tidak bisa diarization per-kanal sekaligus per-suara; voice library sudah mengenali pengguna |
+| Format rekaman extension **MP4/AAC** (`MediaRecorder`), fallback WebM | MP4 dari Chrome punya durasi & bisa di-seek, ukuran kecil, dan diputar Safari iOS; WebM dari Chrome tidak menyimpan durasi |
 | Aksi web memakai Server Actions, bukan REST API | Lebih sedikit kode; API route hanya untuk klien luar (Shortcut, extension) dan audio |
 
 ## 17. Diserahkan ke Implementer

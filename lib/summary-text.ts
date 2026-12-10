@@ -1,3 +1,6 @@
+import { taskKey } from "@/lib/action-items";
+import type { Summary } from "@/lib/summarizer";
+
 export type Item = { text: string; refMs: number };
 export type ViewSummary = {
   overview: string;
@@ -30,4 +33,21 @@ export function summaryText(title: string, dateLabel: string, summary: ViewSumma
   section("Poin penting", summary.keyPoints.map((i) => i.text));
   section("Pertanyaan terbuka", summary.openQuestions.map((i) => i.text));
   return lines.join("\n");
+}
+
+export function toViewSummary(content: Summary, startBySeq: Map<number, number>, doneKeys: Set<string>): ViewSummary {
+  const at = (segmentId: number) => startBySeq.get(segmentId) ?? 0;
+  return {
+    overview: content.overview,
+    keyPoints: content.key_points.map((i) => ({ text: i.text, refMs: at(i.segment_id) })),
+    decisions: content.decisions.map((i) => ({ text: i.text, refMs: at(i.segment_id) })),
+    actionItems: content.action_items.map((i) => ({
+      text: i.task,
+      owner: i.owner || null,
+      due: i.due || null,
+      refMs: at(i.segment_id),
+      done: doneKeys.has(taskKey(i.task)),
+    })),
+    openQuestions: content.open_questions.map((i) => ({ text: i.text, refMs: at(i.segment_id) })),
+  };
 }

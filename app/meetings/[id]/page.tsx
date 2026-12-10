@@ -11,11 +11,10 @@ import { MeetingTitle } from "@/components/meeting-title";
 import { MeetingView, type ViewSegment, type ViewSpeaker } from "@/components/meeting-view";
 import { StatusBadge } from "@/components/status";
 import { buttonSecondary } from "@/components/ui";
-import { taskKey } from "@/lib/action-items";
 import { requireUser } from "@/lib/auth";
 import { audioRetentionDays } from "@/lib/blob";
 import { stepLabel } from "@/lib/status";
-import type { ViewSummary } from "@/lib/summary-text";
+import { toViewSummary } from "@/lib/summary-text";
 import { getDb, t } from "@/lib/db";
 import type { Summary } from "@/lib/summarizer";
 import { formatClock, speakerDisplayName } from "@/lib/transcript";
@@ -97,7 +96,6 @@ async function MeetingDetail({ params }: { params: PageProps<"/meetings/[id]">["
       .from(t.completedActionItems)
       .where(eq(t.completedActionItems.meetingId, id)),
   ]);
-  const doneKeys = new Set(completed.map((c) => c.taskKey));
 
   // Longest segments are the clearest voice samples for identifying a speaker.
   const samplesBySpeaker = new Map<string, ViewSpeaker["samples"]>();
@@ -137,23 +135,9 @@ async function MeetingDetail({ params }: { params: PageProps<"/meetings/[id]">["
     }),
   }));
 
-  const startBySeq = new Map(segments.map((s) => [s.seq, s.startMs]));
-  const at = (segmentId: number) => startBySeq.get(segmentId) ?? 0;
   const content = summaryRow?.content as Summary | undefined;
-  const summary: ViewSummary | null = content
-    ? {
-        overview: content.overview,
-        keyPoints: content.key_points.map((i) => ({ text: i.text, refMs: at(i.segment_id) })),
-        decisions: content.decisions.map((i) => ({ text: i.text, refMs: at(i.segment_id) })),
-        actionItems: content.action_items.map((i) => ({
-          text: i.task,
-          owner: i.owner || null,
-          due: i.due || null,
-          refMs: at(i.segment_id),
-          done: doneKeys.has(taskKey(i.task)),
-        })),
-        openQuestions: content.open_questions.map((i) => ({ text: i.text, refMs: at(i.segment_id) })),
-      }
+  const summary = content
+    ? toViewSummary(content, new Map(segments.map((s) => [s.seq, s.startMs])), new Set(completed.map((c) => c.taskKey)))
     : null;
 
   const inProgress = meeting.status === "processing" || meeting.status === "uploaded";

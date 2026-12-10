@@ -383,6 +383,7 @@ Hanya alur yang dipakai klien luar (Shortcut, extension) dan file audio yang ber
 | POST | `/api/uploads/init` | Validasi nama/ukuran/tipe → URL upload Blob sementara + `upload_id` + `complete_url` | Session / Bearer |
 | POST | `/api/uploads/complete` | Verifikasi file di Blob → buat meeting + start workflow; respons selalu berisi `message` untuk notifikasi Shortcut | Session / Bearer |
 | GET | `/api/meetings/{id}/audio` | Cek auth → redirect ke URL Blob sementara (Range/seek ditangani Blob) | Session / Bearer |
+| GET | `/api/meetings/{id}/export` | Unduh rangkuman + transkrip sebagai Markdown | Session / Bearer |
 | GET | `/api/health` | Health check | — |
 | POST | `/.well-known/workflow/v1/webhook/{token}` | Callback vendor speech (dibuat `createWebhook()`, token acak per run) | Token di URL |
 
@@ -395,7 +396,7 @@ Batas upload: maks. 500 MB per file, dipaksa oleh presigned URL (ukuran & Conten
 | Halaman | Isi |
 |---|---|
 | **Meeting** (`/`) | Upload, kotak cari, daftar meeting (judul, tanggal, durasi, status progress) |
-| **Detail meeting** | Judul (bisa diubah) + hapus meeting. Rangkuman (overview, action item per PIC dengan centang, keputusan, poin penting, pertanyaan terbuka) + tombol salin format WhatsApp. Transkrip per pembicara dengan edit per kalimat. Panel pembicara (beri nama, konfirmasi saran, tandai tidak jelas, dengar contoh suara), panel ganti istilah, generate ulang rangkuman. Player audio + timeline per pembicara menempel di bawah; klik waktu → seek. Info sampai kapan audio disimpan, tombol **Simpan permanen** dan **Unduh audio** |
+| **Detail meeting** | Judul (bisa diubah), unduh Markdown, hapus meeting. Rangkuman (overview, action item per PIC dengan centang, keputusan, poin penting, pertanyaan terbuka) + tombol salin format WhatsApp. Transkrip per pembicara dengan edit per kalimat. Panel pembicara (beri nama, konfirmasi saran, tandai tidak jelas, dengar contoh suara), panel ganti istilah, generate ulang rangkuman. Player audio + timeline per pembicara menempel di bawah; klik waktu → seek. Info sampai kapan audio disimpan, tombol **Simpan permanen** dan **Unduh audio** |
 | **Tugas** | Semua action item dari semua meeting, per orang, tab Terbuka/Selesai, link ke kalimat sumber |
 | **Cari** | Hasil pencarian judul + transkrip, kata yang cocok ditandai, link langsung ke kalimat |
 | **Pembicara** | Voice library: daftar orang, ubah nama (otomatis merge jika nama sama), hapus |
@@ -455,7 +456,7 @@ meeting-ai/
 │   ├── transcript.ts             # token vendor → segmen
 │   └── vocabulary.ts  voice-library.ts
 ├── extension/                    # Chrome extension MV3 (load unpacked)
-├── tests/                        # node:test (npm test)
+├── tests/                        # node:test (npm test): logika inti + route upload (module mock)
 ├── drizzle/                      # migrasi SQL
 ├── scripts/create-user.mts
 └── .env.example
@@ -475,7 +476,7 @@ Deploy: setiap push ke `main` di GitHub otomatis di-deploy ke production oleh Ve
 | **3 — Koreksi pembicara** | Rename / merge cluster, ubah speaker segmen, generate ulang rangkuman | Transkrip "siapa bicara apa" bisa dikoreksi | Selesai, plus koreksi teks & kamus istilah |
 | **4 — Voice library** | Putuskan sumber embedding (§7.4), pencocokan, status auto/suggested/unknown, kalibrasi threshold | Meeting ke-3 dengan orang yang sama → nama muncul otomatis | Sebagian: identifier Speechmatics + status `suggested` berjalan; perlu lebih banyak meeting untuk menilai akurasi |
 | **5 — Chrome Extension** | Rekam Meet/Zoom web, file stereo (mic + remote), multichannel | Meeting Google Meet terekam & diproses tanpa upload manual | Kode selesai & diuji otomatis di Chromium (rekam tab, upload, kirim ulang, unduh); menunggu uji di Google Meet sungguhan |
-| **6 — Lanjutan** | Export, import local recording Zoom, tanya-jawab ke arsip meeting, hapus audio otomatis setelah N hari | Sesuai kebutuhan | Selesai: hapus audio otomatis (bisa dikecualikan per meeting lewat **Simpan permanen**, plus **Unduh audio**), import rekaman lokal Zoom lewat upload biasa (file `.m4a` audio-only), hapus & ubah judul meeting, salin rangkuman, halaman Tugas, pencarian, rekap biaya, notifikasi email (menunggu kunci Resend). Belum: tanya-jawab |
+| **6 — Lanjutan** | Export, import local recording Zoom, tanya-jawab ke arsip meeting, hapus audio otomatis setelah N hari | Sesuai kebutuhan | Selesai: hapus audio otomatis (bisa dikecualikan per meeting lewat **Simpan permanen**, plus **Unduh audio**), import rekaman lokal Zoom lewat upload biasa (file `.m4a` audio-only), hapus & ubah judul meeting, salin rangkuman, unduh rangkuman + transkrip (Markdown), halaman Tugas, pencarian, rekap biaya, notifikasi email (menunggu kunci Resend). Belum: tanya-jawab |
 
 Diarization sudah tersedia sejak Fase 1 karena disediakan vendor speech.
 

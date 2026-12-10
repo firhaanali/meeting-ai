@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil } from "lucide-react";
+import { Download, Pencil } from "lucide-react";
 import { useState, useTransition } from "react";
 import { renameMeetingAction } from "@/app/actions";
 import { DeleteMeetingButton } from "@/components/delete-meeting-button";
@@ -71,6 +71,15 @@ export function MeetingTitle({ meetingId, title }: { meetingId: string; title: s
           <Pencil size={16} strokeWidth={1.5} />
           <span className="hidden sm:inline">Ubah judul</span>
         </button>
+        <a
+          href={`/api/meetings/${meetingId}/export`}
+          aria-label="Unduh transkrip dan rangkuman (Markdown)"
+          title="Unduh transkrip dan rangkuman (Markdown)"
+          className={`${buttonGhost} text-[13px]`}
+        >
+          <Download size={16} strokeWidth={1.5} />
+          <span className="hidden sm:inline">Unduh</span>
+        </a>
         <DeleteMeetingButton meetingId={meetingId} title={title} />
       </div>
     </div>

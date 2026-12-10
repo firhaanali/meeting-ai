@@ -2,10 +2,11 @@ import { desc, isNull } from "drizzle-orm";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import { Header } from "@/components/header";
-import { CopyValue, TokenCreator, TokenRow } from "@/components/settings";
+import { CopyValue, TestEmailButton, TokenCreator, TokenRow } from "@/components/settings";
 import { card } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { getDb, t } from "@/lib/db";
+import { emailConfigured } from "@/lib/email";
 
 export default function SettingsPage() {
   return (
@@ -63,6 +64,19 @@ async function SettingsContent() {
               }}
             />
           ))}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-[13px] font-medium text-fg2">Notifikasi email</h2>
+        <div className={`${card} space-y-3 px-5 py-4`}>
+          <p className="flex items-center gap-2 text-sm">
+            <span className={`size-1.5 rounded-full ${emailConfigured() ? "bg-positive" : "bg-fg3"}`} />
+            {emailConfigured()
+              ? `Aktif, dikirim ke ${process.env.NOTIFY_EMAIL} saat meeting gagal diproses`
+              : "Belum aktif. Isi RESEND_API_KEY dan NOTIFY_EMAIL di Vercel"}
+          </p>
+          {emailConfigured() && <TestEmailButton />}
         </div>
       </section>
 

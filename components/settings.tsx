@@ -2,8 +2,8 @@
 
 import { Check, Copy } from "lucide-react";
 import { useState, useTransition } from "react";
-import { createTokenAction, revokeTokenAction } from "@/app/actions";
-import { buttonGhost, buttonPrimary, buttonSmall, input } from "@/components/ui";
+import { createTokenAction, revokeTokenAction, sendTestEmailAction } from "@/app/actions";
+import { buttonGhost, buttonPrimary, buttonSecondary, buttonSmall, input } from "@/components/ui";
 
 export function CopyValue({ value, copy = true }: { value: string; copy?: boolean }) {
   const [copied, setCopied] = useState(false);
@@ -98,6 +98,23 @@ export function TokenRow({
       >
         Cabut
       </button>
+    </div>
+  );
+}
+
+export function TestEmailButton() {
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [pending, startTransition] = useTransition();
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button
+        disabled={pending}
+        onClick={() => startTransition(async () => setResult(await sendTestEmailAction()))}
+        className={`${buttonSecondary} ${buttonSmall}`}
+      >
+        {pending ? "Mengirim…" : "Kirim email tes"}
+      </button>
+      {result && <p className={`text-[13px] ${result.ok ? "text-fg2" : "text-negative"}`}>{result.message}</p>}
     </div>
   );
 }

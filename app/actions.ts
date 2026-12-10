@@ -8,6 +8,7 @@ import { z } from "zod";
 import { taskKey } from "@/lib/action-items";
 import { logout, newToken, requireUser, sha256 } from "@/lib/auth";
 import { deleteMeetingBlobs } from "@/lib/blob";
+import { emailConfigured, sendEmail } from "@/lib/email";
 import { getDb, t } from "@/lib/db";
 import { processMeeting } from "@/workflows/process-meeting";
 
@@ -310,4 +311,19 @@ export async function revokeTokenAction(tokenId: string) {
     .set({ revokedAt: new Date() })
     .where(eq(t.apiTokens.id, Uuid.parse(tokenId)));
   refresh();
+}
+
+export async function sendTestEmailAction(): Promise<{ ok: boolean; message: string }> {
+  await requireUser();
+  if (!emailConfigured()) return { ok: false, message: "RESEND_API_KEY atau NOTIFY_EMAIL belum diisi" };
+  try {
+    await sendEmail({
+      subject: "Tes notifikasi Meeting AI",
+      text: "Notifikasi email aktif. Kamu akan menerima email seperti ini jika ada meeting yang gagal diproses.",
+      idempotencyKey: `test:${newToken()}`,
+    });
+    return { ok: true, message: `Terkirim ke ${process.env.NOTIFY_EMAIL}` };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
 }

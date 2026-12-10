@@ -60,7 +60,7 @@ async function start({ streamId, title, config }) {
 }
 
 async function stop() {
-  if (!session || session.recorder.state === "inactive") return {};
+  if (session?.recorder?.state !== "recording") return {};
   await new Promise((resolve) => {
     session.recorder.onstop = resolve;
     session.recorder.stop();

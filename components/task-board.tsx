@@ -3,30 +3,7 @@
 import { useState } from "react";
 import { TaskCheckbox } from "@/components/task-checkbox";
 import { card } from "@/components/ui";
-
-export type TaskItem = {
-  meetingId: string;
-  meetingTitle: string;
-  meetingDate: string;
-  seq: number;
-  task: string;
-  owner: string | null;
-  due: string | null;
-  done: boolean;
-};
-
-function groupByOwner(items: TaskItem[]) {
-  const groups = new Map<string, { owner: string | null; items: TaskItem[] }>();
-  for (const item of items) {
-    const key = item.owner?.toLowerCase() ?? "";
-    const group = groups.get(key) ?? { owner: item.owner, items: [] };
-    group.items.push(item);
-    groups.set(key, group);
-  }
-  return [...groups.values()].sort((a, b) =>
-    a.owner === null ? 1 : b.owner === null ? -1 : b.items.length - a.items.length,
-  );
-}
+import { groupTasksByOwner, type TaskItem } from "@/lib/action-items";
 
 export function TaskBoard({ items }: { items: TaskItem[] }) {
   const [showDone, setShowDone] = useState(false);
@@ -58,7 +35,7 @@ export function TaskBoard({ items }: { items: TaskItem[] }) {
       {visible.length === 0 ? (
         <p className="text-sm text-fg3">{showDone ? "Belum ada yang dicentang selesai" : "Semua tugas sudah selesai"}</p>
       ) : (
-        groupByOwner(visible).map((group) => (
+        groupTasksByOwner(visible).map((group) => (
           <section key={group.owner ?? "_none"} className={`${card} overflow-hidden`}>
             <div className="flex items-center gap-2 border-b border-line px-4 py-3">
               <span className={`text-sm font-medium ${group.owner ? "" : "text-fg2"}`}>

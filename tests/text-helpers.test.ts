@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { taskKey } from "@/lib/action-items";
+import { groupTasksByOwner, taskKey } from "@/lib/action-items";
 import { regexReplacement, wordPattern } from "@/lib/correction";
 import { likePattern, normalizeQuery, snippet } from "@/lib/search";
 import { summaryText, type ViewSummary } from "@/lib/summary-text";
@@ -78,5 +78,34 @@ describe("summaryText", () => {
         "• Limit harian",
       ].join("\n"),
     );
+  });
+});
+
+describe("groupTasksByOwner", () => {
+  const task = (owner: string | null, text: string) => ({
+    meetingId: "m",
+    meetingTitle: "Meeting",
+    meetingDate: "9 Des",
+    seq: 1,
+    task: text,
+    owner,
+    due: null,
+    done: false,
+  });
+
+  it("merges unconfirmed matches with the confirmed name and puts unassigned last", () => {
+    const groups = groupTasksByOwner([task(null, "a"), task("Devi?", "b"), task("devi", "c"), task("Clara", "d")]);
+    assert.deepEqual(
+      groups.map((g) => [g.owner, g.items.length]),
+      [
+        ["devi", 2],
+        ["Clara", 1],
+        [null, 1],
+      ],
+    );
+  });
+
+  it("keeps the question mark when no confirmed name exists", () => {
+    assert.equal(groupTasksByOwner([task("Devi?", "a")])[0].owner, "Devi?");
   });
 });

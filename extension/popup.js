@@ -54,7 +54,9 @@ const dateTime = (iso) =>
 
 async function leftoverCards() {
   const recordings = await listRecordings();
-  await Promise.all(recordings.filter((r) => r.bytes === 0).map((r) => deleteRecording(r.id)));
+  // A recording has no bytes until its first 10-second chunk, so only clear empty ones that are clearly stale.
+  const stale = recordings.filter((r) => r.bytes === 0 && Date.now() - Date.parse(r.startedAt) > 5 * 60_000);
+  await Promise.all(stale.map((r) => deleteRecording(r.id)));
   return recordings
     .filter((r) => r.bytes > 0)
     .map((r) => {
@@ -107,7 +109,9 @@ async function idleView(config) {
         h("p", { className: "muted", textContent: "Bukan tab Google Meet, Zoom, atau Teams web, tetap bisa direkam" }),
     ),
     h("label", {}, "Judul", title),
-    button("Mulai rekam", () => send("start", { tabId: tab.id, title: title.value.trim() }), "primary"),
+    /^https?:/.test(tab?.url ?? "")
+      ? button("Mulai rekam", () => send("start", { tabId: tab.id, title: title.value.trim() }), "primary")
+      : h("p", { className: "error", textContent: "Tab ini tidak bisa direkam. Buka tab meeting lalu klik ikon ekstensi lagi" }),
     mic
       ? h("p", { className: "muted", textContent: "Pakai headphone agar suara peserta tidak terekam dua kali lewat mikrofon" })
       : h(

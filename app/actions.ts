@@ -8,6 +8,7 @@ import { z } from "zod";
 import { taskKey } from "@/lib/action-items";
 import { logout, newToken, requireUser, sha256 } from "@/lib/auth";
 import { deleteMeetingBlobs } from "@/lib/blob";
+import { regexReplacement, wordPattern } from "@/lib/correction";
 import { emailConfigured, sendEmail } from "@/lib/email";
 import { getDb, t } from "@/lib/db";
 import { processMeeting } from "@/workflows/process-meeting";
@@ -259,10 +260,8 @@ export async function replaceInTranscriptAction(
   const to = cleanText(rawTo, 100);
   if (!from || !to || from === to) return { changed: 0 };
 
-  // Whole-word, case-insensitive match; \m and \M are Postgres word boundaries.
-  const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = `${/^\w/.test(from) ? "\\m" : ""}${escaped}${/\w$/.test(from) ? "\\M" : ""}`;
-  const replacement = to.replace(/\\/g, "\\\\");
+  const pattern = wordPattern(from);
+  const replacement = regexReplacement(to);
   const rows = await getDb()
     .update(t.transcriptSegments)
     .set({ text: sql`regexp_replace(${t.transcriptSegments.text}, ${pattern}, ${replacement}, 'gi')` })

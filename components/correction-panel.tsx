@@ -38,7 +38,7 @@ export function CorrectionPanel({ meetingId }: { meetingId: string }) {
           <input
             value={from}
             onChange={(e) => setFrom(e.target.value)}
-            placeholder="KEPEAI"
+            placeholder="kepeai"
             className={`${input} h-8 text-[13px]`}
           />
         </label>

@@ -23,7 +23,7 @@ describe("wordPattern", () => {
 
 describe("search helpers", () => {
   it("normalizes whitespace and takes the first value", () => {
-    assert.equal(normalizeQuery("  jadwal rilis "), "jadwal rilis");
+    assert.equal(normalizeQuery("  jadwal   rilis "), "jadwal rilis");
     assert.equal(normalizeQuery(["KPI", "x"]), "KPI");
     assert.equal(normalizeQuery(undefined), "");
   });
@@ -51,8 +51,8 @@ describe("taskKey", () => {
 describe("summaryText", () => {
   it("renders WhatsApp markup with action items grouped by owner", () => {
     const summary: ViewSummary = {
-      overview: "Membahas limit.",
-      keyPoints: [{ text: "Limit harian", refMs: 0 }],
+      overview: "Membahas jadwal rilis.",
+      keyPoints: [{ text: "Jadwal rilis", refMs: 0 }],
       decisions: [],
       actionItems: [
         { text: "Cek data", owner: null, due: null, refMs: 0, done: false },
@@ -61,21 +61,21 @@ describe("summaryText", () => {
       openQuestions: [],
     };
     assert.equal(
-      summaryText("Review limit", "Rabu, 9 Desember 2026", summary),
+      summaryText("Rencana rilis", "Rabu, 9 Desember 2026", summary),
       [
-        "*Review limit*",
+        "*Rencana rilis*",
         "Rabu, 9 Desember 2026",
         "",
-        "Membahas limit.",
+        "Membahas jadwal rilis.",
         "",
         "*Action item*",
-        "_Clara_",
+        "_Budi_",
         "☑ Kirim memo (tenggat: Jumat)",
         "_Belum ada PIC_",
         "☐ Cek data",
         "",
         "*Poin penting*",
-        "• Limit harian",
+        "• Jadwal rilis",
       ].join("\n"),
     );
   });
